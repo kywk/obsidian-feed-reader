@@ -258,5 +258,17 @@ export const zhTW = {
   "Add to read later": "加入稍候閱讀",
   "Remove from read later": "從稍候閱讀移除",
   "Added to read later": "已加入稍候閱讀",
-  "Removed from read later": "已從稍候閱讀移除"
+  "Removed from read later": "已從稍候閱讀移除",
+  "Web": "網頁",
+  "Manual": "手動",
+  "Space": "Space",
+  "Article": "文章",
+  "Bookmark": "書籤",
+  "Post": "貼文",
+  "Note": "筆記",
+  "Idea": "想法",
+  "Video": "影片",
+  "Other": "其他",
+  "Archived": "已封存",
+  "No content available.": "沒有內容。"
 } as const;

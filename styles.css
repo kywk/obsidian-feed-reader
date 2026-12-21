@@ -288,3 +288,17 @@
 }
 .vfr-reader > .vfr-back-to-top { position: absolute; right: var(--size-4-6); bottom: var(--size-4-6); z-index: 2; width: 36px; height: 36px; border-radius: 50%; background: var(--background-secondary); color: var(--text-normal); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s); }
 .vfr-back-to-top:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+
+/* Read Later v2 metadata, tags, notes and plain text body */
+.vfr-read-later-main { display: flex; flex-direction: column; gap: var(--size-2-1); min-width: 0; }
+.vfr-read-later-title-line { display: flex; align-items: center; gap: var(--size-2-2); min-width: 0; flex-wrap: wrap; }
+.vfr-read-later-title-line .vfr-article-title { flex: 1 1 auto; min-width: 0; }
+.vfr-read-later-extra { display: flex; align-items: center; gap: var(--size-2-2); flex-wrap: wrap; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.vfr-rl-article-meta { display: flex; align-items: center; gap: var(--size-2-2); flex-wrap: wrap; margin: var(--size-2-2) 0 var(--size-4-3); }
+.vfr-rl-badge { display: inline-flex; align-items: center; padding: 1px var(--size-2-2); border-radius: var(--radius-s); font-size: var(--font-ui-smaller); background: var(--background-modifier-hover); color: var(--text-muted); }
+.vfr-rl-status.is-archived { color: var(--text-faint); }
+.vfr-rl-tags { display: inline-flex; align-items: center; gap: var(--size-2-1); flex-wrap: wrap; }
+.vfr-rl-tag { display: inline-flex; align-items: center; padding: 0 var(--size-2-1); border-radius: var(--radius-s); font-size: var(--font-ui-smaller); color: var(--tag-color, var(--text-accent)); background: var(--tag-background, var(--background-modifier-hover)); }
+.vfr-rl-note-preview { color: var(--text-muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.vfr-rl-note-box { margin: var(--size-4-2) 0 var(--size-4-4); padding: var(--size-4-2) var(--size-4-3); border-left: 3px solid var(--interactive-accent); background: var(--background-secondary); border-radius: 0 var(--radius-s) var(--radius-s) 0; color: var(--text-normal); white-space: pre-wrap; font-size: var(--font-ui-small); }
+.vfr-content-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--line-height-normal); }

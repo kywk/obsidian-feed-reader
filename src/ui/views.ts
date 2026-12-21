@@ -1,12 +1,23 @@
 import { t, getLocale } from '../i18n';
-import { ItemView, Notice, WorkspaceLeaf, setIcon } from 'obsidian';
-import type { Article, ArticleFilter, ArticleSummary, FeedReadState, FeedSource, ListFilter, SubscriptionDocument } from '../domain/models';
+import { ItemView, MarkdownRenderer, Notice, WorkspaceLeaf, setIcon } from 'obsidian';
+import type {
+  Article,
+  ArticleFilter,
+  ArticleSummary,
+  FeedReadState,
+  FeedSource,
+  ListFilter,
+  ReadLaterItem,
+  ReadLaterKind,
+  ReadLaterStatus,
+  SubscriptionDocument,
+} from '../domain/models';
 import type { ArticleCache } from '../cache';
 import { effectiveArticleTimestamp, isArticleRead, type ReadStateService } from '../read-state';
 import type { SubscriptionService } from '../subscriptions';
 import { sanitizeArticleFragment } from './content';
 import { articleMarkdownLink } from './links';
-import type { UserListsService } from '../user-lists';
+import { isExternalReadLaterItem, type UserListsService } from '../user-lists';
 import type { ArticleSaveService } from '../save';
 
 export const SOURCES_VIEW = 'vault-feed-reader-sources';
@@ -342,9 +353,23 @@ export class ReaderView extends ItemView {
     this.unsubscribeSubscriptions = this.dependencies.subscriptions?.subscribe(() => void this.refresh());
     this.unsubscribeUserLists = this.dependencies.userLists?.subscribe(() => {
       if (this.closed) return;
-      this.renderList();
+      const filter = scopeFilter(this.readerScope);
+      if (filter === 'readLater' || filter === 'favorite') {
+        void this.refresh();
+      } else {
+        this.renderList();
+      }
       if (this.currentArticle && this.openedKey === articleKey(this.currentArticle)) {
-        this.renderArticle(this.currentArticle);
+        const updatedLater = this.dependencies.userLists?.getReadLaterItem(
+          this.currentArticle.feedId,
+          this.currentArticle.id,
+        );
+        if (updatedLater && isExternalReadLaterItem(updatedLater)) {
+          this.currentArticle = readLaterItemToArticle(updatedLater);
+          this.renderArticle(this.currentArticle, updatedLater);
+        } else {
+          this.renderArticle(this.currentArticle);
+        }
       }
     });
     this.unsubscribeSave = (this.dependencies.saveService?.subscribe ?? this.dependencies.onSaveSubscription?.subscribe)?.(() => {
@@ -392,7 +417,7 @@ export class ReaderView extends ItemView {
         this.summaries = [...all].slice(offset, offset + PAGE_SIZE); this.nextCursor = offset + PAGE_SIZE < all.length ? `favorite:${offset + PAGE_SIZE}` : undefined;
       } else if (scopeFilter(scope) === 'readLater') {
         const later = this.dependencies.userLists?.getReadLater() ?? [];
-        const all = normalizedQuery ? later.filter(article => article.title.toLocaleLowerCase().includes(normalizedQuery)) : later;
+        const all = normalizedQuery ? later.filter(item => matchesReadLaterQuery(item, normalizedQuery)) : later;
         const offset = cursor?.startsWith('readLater:') ? Number(cursor.slice(10)) : 0;
         if (generation !== this.loadGeneration) return;
         this.summaries = [...all].slice(offset, offset + PAGE_SIZE); this.nextCursor = offset + PAGE_SIZE < all.length ? `readLater:${offset + PAGE_SIZE}` : undefined;
@@ -498,6 +523,12 @@ export class ReaderView extends ItemView {
     const refresh = actions.createEl('button', { text: t("Refresh") });
     refresh.addEventListener('click', () => void this.refreshFromSource().catch(error => this.showError(error)));
     if (error ?? this.stateError) list.createEl('p', { cls: 'vfr-error', text: error ?? this.stateError! });
+    if (scopeFilter(this.readerScope) === 'readLater') {
+      const readLaterError = this.dependencies.userLists?.getError?.('read-later');
+      if (readLaterError) {
+        list.createEl('p', { cls: 'vfr-error', text: `${readLaterError.path}: ${readLaterError.message}` });
+      }
+    }
     if (this.loading) list.createEl('p', { text: t("Loading articles…") });
     this.renderRows(search.value);
     list.scrollTop = scroll;
@@ -577,12 +608,48 @@ export class ReaderView extends ItemView {
       const feedTitleById = new Map(feeds.map(feed => [feed.id, feed.title]));
       const fallbackTitle = t("Saved article");
       const untitledTitle = t("Untitled article");
+      const inReadLater = scopeFilter(this.readerScope) === 'readLater';
       for (const [index, summary] of visible.entries()) {
-        const row = rows.createEl('button', { cls: `vfr-article-row${index === this.selectedIndex ? ' is-selected' : ''}`, attr: { role: 'option', 'aria-selected': String(index === this.selectedIndex) } });
-        row.createSpan({ cls: 'vfr-article-source', text: feedTitleById.get(summary.feedId) ?? fallbackTitle });
-        row.createSpan({ cls: 'vfr-article-title', text: summary.title || untitledTitle });
+        const laterItem = inReadLater && isReadLaterItem(summary) ? summary : undefined;
+        const row = rows.createEl('button', {
+          cls: `vfr-article-row${laterItem ? ' vfr-read-later-row' : ''}${index === this.selectedIndex ? ' is-selected' : ''}`,
+          attr: { role: 'option', 'aria-selected': String(index === this.selectedIndex) },
+        });
+        const sourceText = laterItem
+          ? formatReadLaterSourceLabel(laterItem, feedTitleById)
+          : (feedTitleById.get(summary.feedId) ?? fallbackTitle);
+        row.createSpan({ cls: 'vfr-article-source', text: sourceText });
+        if (laterItem) {
+          const mainCell = row.createSpan({ cls: 'vfr-read-later-main' });
+          const titleLine = mainCell.createSpan({ cls: 'vfr-read-later-title-line' });
+          titleLine.createSpan({ cls: 'vfr-article-title', text: summary.title || untitledTitle });
+          titleLine.createSpan({ cls: 'vfr-rl-badge vfr-rl-kind', text: labelForReadLaterKind(laterItem.kind) });
+          if (laterItem.status && laterItem.status !== 'unread') {
+            titleLine.createSpan({
+              cls: `vfr-rl-badge vfr-rl-status is-${laterItem.status}`,
+              text: labelForReadLaterStatus(laterItem.status),
+            });
+          }
+          if (laterItem.tags?.length || laterItem.note) {
+            const extraLine = mainCell.createSpan({ cls: 'vfr-read-later-extra' });
+            if (laterItem.tags?.length) {
+              const tagsWrap = extraLine.createSpan({ cls: 'vfr-rl-tags' });
+              for (const tag of laterItem.tags) {
+                tagsWrap.createSpan({ cls: 'vfr-rl-tag', text: `#${tag}` });
+              }
+            }
+            if (laterItem.note) {
+              extraLine.createSpan({ cls: 'vfr-rl-note-preview', text: laterItem.note });
+            }
+          }
+        } else {
+          row.createSpan({ cls: 'vfr-article-title', text: summary.title || untitledTitle });
+        }
         row.createSpan({ cls: 'vfr-article-date', text: formatDate(summary) });
-        if (!this.articleRead(summary)) row.addClass('is-unread');
+        const unread = laterItem && isExternalReadLaterItem(laterItem)
+          ? laterItem.status === 'unread'
+          : !this.articleRead(summary);
+        if (unread) row.addClass('is-unread');
         row.addEventListener('click', () => { this.selectedIndex = index; void this.openSelected().catch(error => this.showError(error)); });
       }
     }
@@ -675,31 +742,56 @@ export class ReaderView extends ItemView {
     if (scopeFilter(this.readerScope) === 'saved' && this.dependencies.onOpenSavedArticle) {
       await this.dependencies.onOpenSavedArticle(selected); return;
     }
+    const laterItem = this.dependencies.userLists?.getReadLaterItem(selected.feedId, selected.id)
+      ?? (isReadLaterItem(selected) ? selected : undefined);
+    const isExternal = laterItem ? isExternalReadLaterItem(laterItem) : isExternalReadLaterItem({ feedId: selected.feedId });
+
+    if (isExternal && laterItem) {
+      this.openedKey = articleKey(selected); this.showArticle();
+      const article = readLaterItemToArticle(laterItem);
+      this.currentArticle = article;
+      this.renderArticle(article, laterItem);
+      return;
+    }
+
     if (!this.dependencies.cache) return;
     this.openedKey = articleKey(selected); this.showArticle(); this.renderArticlePlaceholder(t("Loading article…"));
     try {
       let article = await this.dependencies.cache.getArticle(selected.feedId, selected.id);
       if (!article) {
-        const stored = this.dependencies.userLists?.getStoredArticle(selected.feedId, selected.id);
-        if (stored && stored.contentHtml) {
-          article = {
-            ...stored,
-            contentHtml: stored.contentHtml,
-          };
+        if (laterItem) {
+          article = readLaterItemToArticle(laterItem);
+        } else {
+          const stored = this.dependencies.userLists?.getStoredArticle(selected.feedId, selected.id);
+          if (stored && stored.contentHtml) {
+            article = {
+              ...stored,
+              contentHtml: stored.contentHtml,
+            };
+          }
         }
       }
       if (!article) throw new Error(t("The article is no longer in the cache."));
       if (this.openedKey !== articleKey(selected)) return;
       this.currentArticle = article;
-      this.renderArticle(article); await this.markRead(article);
+      this.renderArticle(article, laterItem);
+      if (scopeFilter(this.readerScope) !== 'readLater') {
+        await this.markRead(article);
+      }
     } catch (error) { if (!this.closed && this.openedKey === articleKey(selected)) this.renderArticlePlaceholder(message(error), true); }
   }
-  private renderArticle(article: Article): void {
+  private renderArticle(article: Article, laterItem?: ReadLaterItem): void {
     const container = this.articleEl; if (!container) return;
+    const resolvedLater = laterItem ?? this.dependencies.userLists?.getReadLaterItem(article.feedId, article.id);
+    const external = resolvedLater ? isExternalReadLaterItem(resolvedLater) : isExternalReadLaterItem({ feedId: article.feedId });
     container.empty(); this.articleNavigation(container, article.title || t("Untitled article"));
     const reading = container.createDiv({ cls: 'vfr-reading-column' });
     reading.createEl('h1', { text: article.title || t("Untitled article") });
-    const sourceTitle = this.dependencies.subscriptions?.getSnapshot().document.feeds.find(feed => feed.id === article.feedId)?.title ?? '';
+    const feeds = this.dependencies.subscriptions?.getSnapshot().document.feeds ?? [];
+    const feedTitleById = new Map(feeds.map(feed => [feed.id, feed.title]));
+    const sourceTitle = resolvedLater
+      ? formatReadLaterSourceLabel(resolvedLater, feedTitleById)
+      : (feedTitleById.get(article.feedId) ?? '');
     let metaText = sourceTitle;
     if (article.author) {
       metaText = metaText ? `${metaText} by ${article.author}` : `by ${article.author}`;
@@ -709,6 +801,23 @@ export class ReaderView extends ItemView {
       metaText = metaText ? `${metaText} / ${dateTimeStr}` : dateTimeStr;
     }
     reading.createEl('p', { cls: 'vfr-article-meta', text: metaText });
+
+    if (resolvedLater) {
+      const rlMeta = reading.createDiv({ cls: 'vfr-rl-article-meta' });
+      rlMeta.createSpan({ cls: 'vfr-rl-badge vfr-rl-kind', text: labelForReadLaterKind(resolvedLater.kind) });
+      rlMeta.createSpan({
+        cls: `vfr-rl-badge vfr-rl-status is-${resolvedLater.status}`,
+        text: labelForReadLaterStatus(resolvedLater.status),
+      });
+      if (resolvedLater.tags?.length) {
+        for (const tag of resolvedLater.tags) {
+          rlMeta.createSpan({ cls: 'vfr-rl-tag', text: `#${tag}` });
+        }
+      }
+      if (resolvedLater.note) {
+        reading.createDiv({ cls: 'vfr-rl-note-box', text: resolvedLater.note });
+      }
+    }
 
     const actions = reading.createDiv({ cls: 'vfr-article-actions' });
     if (article.url && isSafeHttpUrl(article.url)) {
@@ -760,62 +869,66 @@ export class ReaderView extends ItemView {
       });
     }
 
-    // 4. save,open note
-    const isSaved = this.dependencies.isArticleSaved?.(article.feedId, article.id)
-      ?? this.dependencies.saveService?.isSaved(article.feedId, article.id)
-      ?? false;
-    const saveBtn = actions.createEl('button', {
-      cls: `clickable-icon vfr-action-btn${isSaved ? ' is-active' : ''}`,
-      attr: {
-        title: isSaved ? t("Open saved note") : t("Save / open note"),
-        'aria-label': isSaved ? t("Open saved note") : t("Save / open note"),
-      },
-    });
-    addActionIcon(saveBtn, isSaved ? 'bookmark-check' : 'bookmark');
-    saveBtn.addEventListener('click', () => {
-      void (async () => {
-        saveBtn.disabled = true;
-        try {
-          await this.dependencies.onSaveArticle?.(article);
-          if (!this.closed) this.renderArticle(article);
-        } catch (error) {
-          this.showError(error);
-        } finally {
-          saveBtn.disabled = false;
-        }
-      })();
-    });
-
-    // 5. add to favorite
-    const userLists = this.dependencies.userLists;
-    if (userLists) {
-      const isFav = userLists.isFavorite(article.feedId, article.id);
-      const favBtn = actions.createEl('button', {
-        cls: `clickable-icon vfr-action-btn${isFav ? ' is-active' : ''}`,
+    // 4. save,open note (RSS only)
+    if (!external) {
+      const isSaved = this.dependencies.isArticleSaved?.(article.feedId, article.id)
+        ?? this.dependencies.saveService?.isSaved(article.feedId, article.id)
+        ?? false;
+      const saveBtn = actions.createEl('button', {
+        cls: `clickable-icon vfr-action-btn${isSaved ? ' is-active' : ''}`,
         attr: {
-          title: isFav ? t("Remove from favorites") : t("Add to favorites"),
-          'aria-label': isFav ? t("Remove from favorites") : t("Add to favorites"),
+          title: isSaved ? t("Open saved note") : t("Save / open note"),
+          'aria-label': isSaved ? t("Open saved note") : t("Save / open note"),
         },
       });
-      addActionIcon(favBtn, 'star');
-      favBtn.addEventListener('click', () => {
+      addActionIcon(saveBtn, isSaved ? 'bookmark-check' : 'bookmark');
+      saveBtn.addEventListener('click', () => {
         void (async () => {
-          favBtn.disabled = true;
+          saveBtn.disabled = true;
           try {
-            const added = await userLists.toggleFavorite(article, article.contentHtml);
-            if (!this.closed) {
-              new Notice(added ? t("Added to favorites") : t("Removed from favorites"));
-              this.renderArticle(article);
-            }
+            await this.dependencies.onSaveArticle?.(article);
+            if (!this.closed) this.renderArticle(article);
           } catch (error) {
             this.showError(error);
           } finally {
-            favBtn.disabled = false;
+            saveBtn.disabled = false;
           }
         })();
       });
+    }
 
-      // 6. add to read later
+    // 5. add to favorite (RSS only)
+    const userLists = this.dependencies.userLists;
+    if (userLists) {
+      if (!external) {
+        const isFav = userLists.isFavorite(article.feedId, article.id);
+        const favBtn = actions.createEl('button', {
+          cls: `clickable-icon vfr-action-btn${isFav ? ' is-active' : ''}`,
+          attr: {
+            title: isFav ? t("Remove from favorites") : t("Add to favorites"),
+            'aria-label': isFav ? t("Remove from favorites") : t("Add to favorites"),
+          },
+        });
+        addActionIcon(favBtn, 'star');
+        favBtn.addEventListener('click', () => {
+          void (async () => {
+            favBtn.disabled = true;
+            try {
+              const added = await userLists.toggleFavorite(article, article.contentHtml);
+              if (!this.closed) {
+                new Notice(added ? t("Added to favorites") : t("Removed from favorites"));
+                this.renderArticle(article);
+              }
+            } catch (error) {
+              this.showError(error);
+            } finally {
+              favBtn.disabled = false;
+            }
+          })();
+        });
+      }
+
+      // 6. add/remove read later
       const isLater = userLists.isReadLater(article.feedId, article.id);
       const laterBtn = actions.createEl('button', {
         cls: `clickable-icon vfr-action-btn${isLater ? ' is-active' : ''}`,
@@ -829,10 +942,20 @@ export class ReaderView extends ItemView {
         void (async () => {
           laterBtn.disabled = true;
           try {
-            const added = await userLists.toggleReadLater(article, article.contentHtml);
-            if (!this.closed) {
-              new Notice(added ? t("Added to read later") : t("Removed from read later"));
-              this.renderArticle(article);
+            if (external) {
+              if (isLater) {
+                await userLists.removeReadLater(article.feedId, article.id);
+                if (!this.closed) {
+                  new Notice(t("Removed from read later"));
+                  this.showList();
+                }
+              }
+            } else {
+              const added = await userLists.toggleReadLater(article, article.contentHtml);
+              if (!this.closed) {
+                new Notice(added ? t("Added to read later") : t("Removed from read later"));
+                this.renderArticle(article);
+              }
             }
           } catch (error) {
             this.showError(error);
@@ -843,25 +966,58 @@ export class ReaderView extends ItemView {
       });
     }
 
-    // 7. toggle read/unread
-    const isRead = this.articleRead(article);
-    const readBtn = actions.createEl('button', {
-      cls: `clickable-icon vfr-action-btn${isRead ? ' is-active' : ''}`,
-      attr: { title: t("Toggle read / unread"), 'aria-label': t("Toggle read / unread") }
-    });
-    addActionIcon(readBtn, 'check-check');
-    readBtn.addEventListener('click', () => {
-      void (async () => {
-        await this.toggleRead();
-        if (!this.closed) this.renderArticle(article);
-      })().catch(error => this.showError(error));
-    });
-    const body = reading.createDiv({ cls: 'vfr-article-body markdown-rendered' });
-    body.append(sanitizeArticleFragment(article.contentHtml, this.sourceUrl(article.feedId)));
-    for (const link of body.querySelectorAll('a[href]')) {
-      link.setAttribute('target', '_blank'); link.setAttribute('rel', 'noopener noreferrer');
+    // 7. toggle read/unread (RSS only)
+    if (!external) {
+      const isRead = this.articleRead(article);
+      const readBtn = actions.createEl('button', {
+        cls: `clickable-icon vfr-action-btn${isRead ? ' is-active' : ''}`,
+        attr: { title: t("Toggle read / unread"), 'aria-label': t("Toggle read / unread") }
+      });
+      addActionIcon(readBtn, 'check-check');
+      readBtn.addEventListener('click', () => {
+        void (async () => {
+          await this.toggleRead();
+          if (!this.closed) this.renderArticle(article);
+        })().catch(error => this.showError(error));
+      });
     }
-    if (!body.textContent?.trim() && !body.children.length) body.createEl('p', { text: t("This source did not provide article content.") });
+
+    const body = reading.createDiv({ cls: 'vfr-article-body markdown-rendered' });
+    const baseUrl = external ? article.url : (this.sourceUrl(article.feedId) ?? article.url);
+    if (resolvedLater?.contentMarkdown) {
+      const renderFn = (MarkdownRenderer as { render?: (...args: unknown[]) => Promise<void> })?.render;
+      if (typeof renderFn === 'function' && this.app) {
+        const temp = body.ownerDocument.createElement('div');
+        void renderFn(this.app, resolvedLater.contentMarkdown, temp, '', this)
+          .then(() => {
+            if (this.closed || this.openedKey !== articleKey(article)) return;
+            body.empty();
+            body.append(sanitizeArticleFragment(temp.innerHTML, baseUrl));
+            for (const link of body.querySelectorAll('a[href]')) {
+              link.setAttribute('target', '_blank'); link.setAttribute('rel', 'noopener noreferrer');
+            }
+          })
+          .catch(() => {
+            if (this.closed || this.openedKey !== articleKey(article)) return;
+            body.empty();
+            body.createDiv({ cls: 'vfr-content-text', text: resolvedLater.contentMarkdown });
+          });
+      } else {
+        body.createDiv({ cls: 'vfr-content-text', text: resolvedLater.contentMarkdown });
+      }
+    } else if (resolvedLater?.contentHtml || article.contentHtml) {
+      body.append(sanitizeArticleFragment(resolvedLater?.contentHtml || article.contentHtml, baseUrl));
+      for (const link of body.querySelectorAll('a[href]')) {
+        link.setAttribute('target', '_blank'); link.setAttribute('rel', 'noopener noreferrer');
+      }
+      if (!body.textContent?.trim() && !body.children.length) body.createEl('p', { text: t("This source did not provide article content.") });
+    } else if (resolvedLater?.contentText) {
+      body.createDiv({ cls: 'vfr-content-text', text: resolvedLater.contentText });
+    } else if (resolvedLater?.snippet || article.snippet) {
+      body.createDiv({ cls: 'vfr-content-text', text: resolvedLater?.snippet || article.snippet });
+    } else {
+      body.createEl('p', { text: t("This source did not provide article content.") });
+    }
   }
   private articleNavigation(container: HTMLElement, title = this.selected()?.title || t("Untitled article")): void {
     const nav = container.createDiv({ cls: 'vfr-article-navigation' });
@@ -1087,4 +1243,58 @@ function addActionIcon(element: HTMLElement, icon: string): void {
   const glyph = element.createSpan({ cls: 'vfr-action-icon', attr: { 'aria-hidden': 'true' } });
   setIcon(glyph, icon);
   element.prepend(glyph);
+}
+
+function isReadLaterItem(item: ArticleSummary): item is ReadLaterItem {
+  return 'source' in item && typeof (item as ReadLaterItem).source === 'object' && (item as ReadLaterItem).source !== null;
+}
+
+function readLaterItemToArticle(item: ReadLaterItem): Article {
+  return {
+    ...item,
+    contentHtml: item.contentHtml ?? '',
+  };
+}
+
+function matchesReadLaterQuery(item: ReadLaterItem, normalizedQuery: string): boolean {
+  if (item.title.toLocaleLowerCase().includes(normalizedQuery)) return true;
+  if (item.source.name?.toLocaleLowerCase().includes(normalizedQuery)) return true;
+  if (item.source.spaceSlug?.toLocaleLowerCase().includes(normalizedQuery)) return true;
+  if (item.source.type.toLocaleLowerCase().includes(normalizedQuery)) return true;
+  if (item.note?.toLocaleLowerCase().includes(normalizedQuery)) return true;
+  if (item.snippet?.toLocaleLowerCase().includes(normalizedQuery)) return true;
+  if (item.tags?.some(tag => tag.toLocaleLowerCase().includes(normalizedQuery))) return true;
+  return false;
+}
+
+function formatReadLaterSourceLabel(item: ReadLaterItem, feedTitleById: ReadonlyMap<string, string>): string {
+  if (item.source.name) return item.source.name;
+  if (item.source.type === 'rss') {
+    return feedTitleById.get(item.source.feedId ?? item.feedId) ?? t("Saved article");
+  }
+  if (item.source.type === 'facebook') return 'Facebook';
+  if (item.source.type === 'web') return t("Web");
+  if (item.source.type === 'manual') return t("Manual");
+  if (item.source.type === 'space') return item.source.spaceSlug || t("Space");
+  return item.source.type;
+}
+
+function labelForReadLaterKind(kind: ReadLaterKind): string {
+  return ({
+    article: t("Article"),
+    bookmark: t("Bookmark"),
+    post: t("Post"),
+    note: t("Note"),
+    idea: t("Idea"),
+    video: t("Video"),
+    other: t("Other"),
+  })[kind] ?? kind;
+}
+
+function labelForReadLaterStatus(status: ReadLaterStatus): string {
+  return ({
+    unread: t("Unread"),
+    read: t("Read"),
+    archived: t("Archived"),
+  })[status] ?? status;
 }

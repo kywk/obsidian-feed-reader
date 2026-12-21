@@ -53,3 +53,37 @@ export interface StoredArticleDocument {
   version: 1;
   items: StoredArticleItem[];
 }
+
+export type ReadLaterKind = 'article' | 'bookmark' | 'post' | 'note' | 'idea' | 'video' | 'other';
+export type ReadLaterStatus = 'unread' | 'read' | 'archived';
+export type ReadLaterSourceType = 'rss' | 'facebook' | 'web' | 'manual' | 'space' | (string & {});
+
+export interface ReadLaterSource {
+  type: ReadLaterSourceType;
+  name?: string;
+  externalId?: string;
+  feedId?: string;
+  spaceSlug?: string;
+  [key: string]: unknown;
+}
+
+export interface ReadLaterItem extends StoredArticleItem {
+  kind: ReadLaterKind;
+  source: ReadLaterSource;
+  updatedAt?: string;
+  contentMarkdown?: string;
+  contentText?: string;
+  tags?: string[];
+  note?: string;
+  status: ReadLaterStatus;
+}
+
+export interface ReadLaterDocument {
+  version: 2;
+  items: ReadLaterItem[];
+}
+
+export type ReadLaterInput = Partial<ReadLaterItem> & {
+  source?: Partial<ReadLaterSource> & Record<string, unknown>;
+  [key: string]: unknown;
+};

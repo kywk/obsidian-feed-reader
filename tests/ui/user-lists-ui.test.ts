@@ -230,4 +230,130 @@ describe('User Lists UI Integration', () => {
     const body = container.querySelector('.vfr-article-body')!;
     expect(body.textContent).toContain('Stored offline content');
   });
+
+  it('displays external v2 read-later items, opens without cache/readState, sanitizes html, and removes cleanly', async () => {
+    const state = createReaderUiState({ kind: 'global', filter: 'readLater' });
+    const storage = new MemoryUserListStorage();
+    await storage.write('state/read-later.json', JSON.stringify({
+      version: 2,
+      items: [
+        {
+          id: 'a_rss1',
+          feedId: 'feed-1',
+          kind: 'article',
+          title: 'RSS Article',
+          url: 'https://example.com/rss',
+          source: { type: 'rss', name: 'Example Blog', feedId: 'feed-1' },
+          contentHtml: '<p>RSS body</p>',
+          addedAt: '2026-10-04T00:00:00.000Z',
+          firstFetchedAt: '2026-10-04T00:00:00.000Z',
+          status: 'unread',
+          tags: ['rss'],
+          customRssMeta: 'keep-rss',
+        },
+        {
+          id: 'x_fb1',
+          feedId: 'external:facebook',
+          kind: 'post',
+          title: 'Facebook Saved Post',
+          url: 'https://www.facebook.com/share/p/123',
+          source: { type: 'facebook', name: 'Facebook Saved', externalId: 'fb-123' },
+          contentHtml: '<p>FB post</p><script>alert(1)</script>',
+          addedAt: '2026-10-03T00:00:00.000Z',
+          firstFetchedAt: '2026-10-03T00:00:00.000Z',
+          status: 'unread',
+          tags: ['social', 'saved'],
+          note: 'Check comments later',
+          fbExtra: 'keep-fb',
+        },
+        {
+          id: 'x_bm1',
+          feedId: 'external:web',
+          kind: 'bookmark',
+          title: 'Interesting Bookmark',
+          url: 'https://web.example.com/doc',
+          source: { type: 'web' },
+          snippet: 'Bookmark snippet',
+          addedAt: '2026-10-02T00:00:00.000Z',
+          firstFetchedAt: '2026-10-02T00:00:00.000Z',
+          status: 'read',
+        },
+        {
+          id: 'x_idea1',
+          feedId: 'external:manual',
+          kind: 'idea',
+          title: 'Product Idea',
+          source: { type: 'manual' },
+          contentText: 'Line 1\nLine 2',
+          addedAt: '2026-10-01T00:00:00.000Z',
+          firstFetchedAt: '2026-10-01T00:00:00.000Z',
+          status: 'archived',
+        },
+      ],
+    }));
+
+    const userLists = new UserListsService(storage, 'state');
+    await userLists.load();
+
+    const subscriptions = {
+      getSnapshot: () => ({
+        writable: true,
+        document: { version: 1 as const, folders: [], feeds: [{ id: 'feed-1', title: 'Example Blog', url: 'https://example.com/feed.xml', folderIds: [] }] },
+      }),
+      subscribe: () => () => {},
+    };
+    const cache = {
+      queryMetadata: async () => ({ items: [] }),
+      getArticle: async () => undefined,
+    };
+    const markRead = vi.fn();
+    const readState = {
+      load: async (feedId: string) => ({ ok: true as const, state: { version: 1 as const, feedId, readIds: [], unreadIds: [] } }),
+      markRead,
+      markUnread: vi.fn(),
+      markAllRead: vi.fn(),
+      subscribe: () => () => {},
+    };
+
+    const container = document.createElement('div');
+    const readerView = new ReaderView({ contentEl: container } as never, {
+      state,
+      subscriptions,
+      cache,
+      readState,
+      userLists,
+    });
+    await readerView.onOpen();
+
+    const rows = [...container.querySelectorAll<HTMLButtonElement>('.vfr-article-row')];
+    expect(rows).toHaveLength(4);
+    expect(rows[0]!.textContent).toContain('Example Blog');
+    expect(rows[1]!.textContent).toContain('Facebook Saved');
+    expect(rows[1]!.textContent).toContain('#social');
+    expect(rows[1]!.textContent).toContain('Check comments later');
+    expect(rows[2]!.textContent).toContain('Interesting Bookmark');
+    expect(rows[3]!.textContent).toContain('Product Idea');
+
+    // Open Facebook item (index 1): renders sanitized HTML without calling markRead
+    rows[1]!.click();
+    await new Promise(r => setTimeout(r, 20));
+    const fbBody = container.querySelector('.vfr-article-body')!;
+    expect(fbBody.textContent).toContain('FB post');
+    expect(fbBody.querySelector('script')).toBeNull();
+    expect(container.querySelector('a[href="https://www.facebook.com/share/p/123"]')).not.toBeNull();
+    expect(markRead).not.toHaveBeenCalled();
+
+    // Remove the Facebook item from toolbar
+    const removeBtn = container.querySelector<HTMLButtonElement>('[aria-label="Remove from read later"]')!;
+    removeBtn.click();
+    await new Promise(r => setTimeout(r, 20));
+
+    // Verify file remains v2 with remaining 3 items and unknown fields intact
+    const written = JSON.parse((await storage.read('state/read-later.json'))!);
+    expect(written.version).toBe(2);
+    expect(written.items).toHaveLength(3);
+    expect(written.items.find((i: { id: string }) => i.id === 'a_rss1').customRssMeta).toBe('keep-rss');
+    expect(written.items.find((i: { id: string }) => i.id === 'x_fb1')).toBeUndefined();
+    expect(written.items.find((i: { id: string }) => i.id === 'x_idea1').contentText).toBe('Line 1\nLine 2');
+  });
 });

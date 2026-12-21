@@ -19,7 +19,7 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
 ## 2. 使用情境
 
 - **每日資訊大量篩選**：透過全鍵盤快速操作（`j` / `k`），快速掌握今日更新（Today）或未讀文章（Unread）。
-- **稍候閱讀與精選最愛**：即時分流資訊——將長文或待查文章加入**稍候閱讀（Read Later）**，或為重要文章標記**我的最愛（Favorite）**，不需立即建立筆記。
+- **稍候閱讀與精選最愛**：即時分流資訊——將長文或待查文章加入**稍候閱讀（Read Later）**，或為重要文章標記**我的最愛（Favorite）**，不需立即建立筆記。`read-later.json` 採用通用跨來源 **v2 格式**，可與 RSS Reader Space 共用同一份檔案集中收錄 RSS 文章、網頁書籤、Facebook 貼文、手動筆記與想法等來源；`favorites.json` 維持 v1 格式。
 - **精選文章轉為筆記**：按鍵即可將 RSS 正文保存為結構化的 Markdown 筆記；再次保存會直接開啟既有筆記，確保人工編輯不被覆寫。
 - **筆記全文擷取與 AI 摘要**：針對保存的文章或 Web Clipper 剪藏筆記，使用本機 AI Agent（Claude Code、Codex、OpenCode、pi）一鍵抓取公開原文並生成重點摘要與主題標籤。
 

@@ -128,3 +128,29 @@ OPML 匯入／匯出沿用訂閱管理頁及 merge／replace 流程，不改變 
 - 稍候閱讀生命週期：Read Later 文章需由使用者手動點擊按鈕移除，不因閱讀而自動移出清單。
 - 保存狀態偵測：工具列的「保存／開啟筆記」按鈕可偵測該文章是否已在 Vault 保存為 Markdown 筆記。若已保存，按鈕呈現 active 樣式與 `bookmark-check` 圖示，提示文字為「開啟已保存筆記」，點擊開啟該筆記；若未保存，呈現 `bookmark` 圖示與提示文字「保存／開啟筆記」，點擊建立並開啟筆記。
 
+## S9 補充：Read-it-later 通用跨來源格式 v2（2026-12-21）
+
+- 共用檔案：`read-later.json`（預設 `${rootFolder}/state/read-later.json`）與 RSS Reader Space 共用同一份 v2 格式，集中收錄 RSS 文章、網頁書籤、Facebook Saved、手動筆記／想法、其他 Space 送入等來源。
+- Favorites 契約：`favorites.json` 維持 v1 格式讀寫與既有行為不變。
+- 文件結構：`{ "version": 2, "items": [ReadLaterItem] }`，依 `addedAt` 新到舊排序；頂層文件、item 與 `source` 物件內的未知欄位在讀入時保留、寫出時 round-trip 合併回去，不丟棄任何欄位。
+- `ReadLaterItem` 欄位：
+  - `id`（必填穩定）：RSS 沿用 `a_<sha256(feedId + "\n" + identity)>`；外部來源為 `x_<sha256(source.type + "\n" + (externalId ?? normalizedUrl ?? title))>`。
+  - `kind`：`article | bookmark | post | note | idea | video | other`。
+  - `title`（必填）、`url?`。
+  - `source`：`{ type: "rss" | "facebook" | "web" | "manual" | "space" | <自訂小寫字串>, name?, externalId?, feedId?, spaceSlug? }`。
+  - `author?`、`publishedAt?`、`addedAt`（必填 ISO UTC）、`updatedAt?`。
+  - `snippet?`、`contentMarkdown?`、`contentHtml?`、`contentText?`（顯示優先序：`contentMarkdown` > `contentHtml` > `contentText` > `snippet`；HTML 顯示前經共用 sanitizer 清理，Markdown 渲染結果亦經相同清理規則）。
+  - `imageUrl?`、`tags?: string[]`、`note?`、`status?: "unread" | "read" | "archived"`（預設 `unread`；Read Later 維持手動移除，不因閱讀自動移出）。
+  - 舊版相容欄位：`feedId`（RSS 為真 feedId，外部為 `external:<source.type>`）、`firstFetchedAt`（缺漏時等於 `addedAt`），寫出時一併保留。
+- 讀取相容與容錯匯入：
+  - 接受 v1 與 v2 文件；v1 條目自動升級為 `source.type = "rss"`、`kind = "article"`、`status = "unread"`。寫出 `read-later.json` 一律為 v2。
+  - 接受最小條目（如 `{ title, url }`、`{ title, contentText, tags }`、`{ url }`），缺漏欄位依規則自動補齊 `id`、`addedAt`、`kind`、`source`，下次寫回時正規化。
+  - 無效 JSON 或不合法結構不覆寫原檔，保留最後有效清單，停用回寫並提示錯誤，直到外部檔案修正。
+- 去重與合併：
+  - 去重 key 優先序：`source.type + source.externalId` → 正規化 URL（移除 `utm_*`／`fbclid` 等追蹤參數、host 小寫、去尾斜線）→ `id`。
+  - 重複加入時 merge：保留既有 `id` 與最早 `addedAt`、補齊缺漏欄位、`tags` 聯集（忽略大小寫去重）、`status` 不重置；若 `updatedAt` 較新則更新對應欄位。未知欄位聯集合併。
+- UI 與同步：
+  - Read Later 清單顯示來源名稱、kind、tags、note 與 status，搜尋涵蓋標題、來源、tags、note 與摘要。
+  - 非 RSS 條目可直接開啟閱讀（不依賴本機快取、不寫入 RSS 已讀狀態 JSON），具安全 HTTP(S) URL 時可開啟原文／複製連結，並提供手動移除按鈕；RSS 文章的加入／移除／切換行為不變。
+  - 外部寫入 `read-later.json` 時即時重載並更新列表／當前閱讀畫面，插件回寫後維持完整 v2 格式與未知欄位。
+

@@ -1,4 +1,17 @@
-import type { ArticleSummary, StoredArticleDocument, StoredArticleItem } from '../domain/models';
+import type {
+  ArticleSummary,
+  ReadLaterInput,
+  ReadLaterItem,
+  StoredArticleDocument,
+  StoredArticleItem,
+} from '../domain/models';
+import {
+  buildReadLaterDocument,
+  mergeReadLaterEntries,
+  normalizeReadLaterEntry,
+  parseReadLaterDocument,
+  type ReadLaterEntry,
+} from './read-later-v2';
 import type { UserListStorage } from './storage';
 
 export const DEFAULT_USER_LISTS_DIRECTORY = 'Feed Reader/state';
@@ -15,7 +28,7 @@ function itemKey(feedId: string, articleId: string): string {
   return `${feedId}\0${articleId}`;
 }
 
-function validateDocument(data: unknown, path: string): StoredArticleDocument {
+function validateFavoritesDocument(data: unknown): StoredArticleDocument {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     throw new Error('User list document must be an object');
   }
@@ -54,12 +67,26 @@ function validateDocument(data: unknown, path: string): StoredArticleDocument {
   return { version: 1, items };
 }
 
+function sortByAddedAtDesc<T extends { addedAt: string; publishedAt?: string; firstFetchedAt: string }>(
+  items: Iterable<T>,
+): T[] {
+  return [...items].sort((a, b) => {
+    const cmp = b.addedAt.localeCompare(a.addedAt);
+    if (cmp !== 0) return cmp;
+    return (b.publishedAt || b.firstFetchedAt).localeCompare(a.publishedAt || a.firstFetchedAt);
+  });
+}
+
 export class UserListsService {
   private favorites = new Map<string, StoredArticleItem>();
-  private readLater = new Map<string, StoredArticleItem>();
+  private readLater = new Map<string, ReadLaterEntry>();
+  private readLaterDocMeta: Record<string, unknown> = {};
+  private readLaterWritable = true;
   private lastSerialized = new Map<UserListKind, string | null>();
+  private errors = new Map<UserListKind, UserListError>();
   private queues = new Map<UserListKind, Promise<void>>();
   private listeners = new Set<() => void>();
+  private errorListeners = new Set<(error: UserListError) => void>();
   private _directory: string;
 
   constructor(
@@ -76,6 +103,8 @@ export class UserListsService {
   setDirectory(directory: string): void {
     this._directory = directory;
     this.lastSerialized.clear();
+    this.errors.clear();
+    this.readLaterWritable = true;
     void this.load();
   }
 
@@ -84,10 +113,33 @@ export class UserListsService {
     return () => this.listeners.delete(listener);
   }
 
+  onError(listener: (error: UserListError) => void): () => void {
+    this.errorListeners.add(listener);
+    return () => this.errorListeners.delete(listener);
+  }
+
+  getError(kind: UserListKind): UserListError | undefined {
+    return this.errors.get(kind);
+  }
+
+  isWritable(kind: UserListKind): boolean {
+    return kind === 'read-later' ? this.readLaterWritable : true;
+  }
+
   private notify(): void {
     for (const listener of this.listeners) {
       try {
         listener();
+      } catch {
+        /* Ignore listener errors */
+      }
+    }
+  }
+
+  private emitError(error: UserListError): void {
+    for (const listener of this.errorListeners) {
+      try {
+        listener(error);
       } catch {
         /* Ignore listener errors */
       }
@@ -117,28 +169,57 @@ export class UserListsService {
     const path = this.filePath(kind);
     try {
       const text = await this.storage.read(path);
-      if (isReload && this.lastSerialized.has(kind) && this.lastSerialized.get(kind) === text) {
+      if (
+        isReload &&
+        !this.errors.has(kind) &&
+        this.lastSerialized.has(kind) &&
+        this.lastSerialized.get(kind) === text
+      ) {
         return;
       }
       if (text === null) {
-        if (kind === 'favorites') this.favorites.clear();
-        else this.readLater.clear();
+        if (kind === 'favorites') {
+          this.favorites.clear();
+        } else {
+          this.readLater.clear();
+          this.readLaterDocMeta = {};
+          this.readLaterWritable = true;
+        }
+        this.errors.delete(kind);
         this.lastSerialized.set(kind, null);
         this.notify();
         return;
       }
       const parsed = JSON.parse(text) as unknown;
-      const doc = validateDocument(parsed, path);
-      const targetMap = kind === 'favorites' ? this.favorites : this.readLater;
-      targetMap.clear();
-      for (const item of doc.items) {
-        targetMap.set(itemKey(item.feedId, item.id), item);
+      if (kind === 'favorites') {
+        const doc = validateFavoritesDocument(parsed);
+        this.favorites.clear();
+        for (const item of doc.items) {
+          this.favorites.set(itemKey(item.feedId, item.id), item);
+        }
+      } else {
+        const doc = await parseReadLaterDocument(parsed);
+        this.readLater.clear();
+        for (const entry of doc.entries) {
+          this.readLater.set(entry.key, entry);
+        }
+        this.readLaterDocMeta = doc.rawDocMeta;
+        this.readLaterWritable = true;
       }
+      this.errors.delete(kind);
       this.lastSerialized.set(kind, text);
       this.notify();
     } catch (cause) {
-      // Keep existing memory items on error; do not overwrite corrupt files
+      // Keep last-good memory items on error; do not overwrite corrupt files.
+      if (kind === 'read-later') {
+        this.readLaterWritable = false;
+      }
+      const message = cause instanceof Error ? cause.message : String(cause);
+      const err: UserListError = { path, message, cause };
+      this.errors.set(kind, err);
       console.error(`Failed to load ${kind} list from ${path}:`, cause);
+      this.emitError(err);
+      this.notify();
     }
   }
 
@@ -153,32 +234,43 @@ export class UserListsService {
     return result;
   }
 
-  private async persist(kind: UserListKind): Promise<void> {
-    const path = this.filePath(kind);
-    const map = kind === 'favorites' ? this.favorites : this.readLater;
-    const items = [...map.values()].sort((a, b) => {
-      const cmp = b.addedAt.localeCompare(a.addedAt);
-      if (cmp !== 0) return cmp;
-      return (b.publishedAt || b.firstFetchedAt).localeCompare(a.publishedAt || a.firstFetchedAt);
-    });
+  private async persistFavorites(): Promise<void> {
+    const path = this.filePath('favorites');
+    const items = sortByAddedAtDesc(this.favorites.values());
     const doc: StoredArticleDocument = { version: 1, items };
     const content = `${JSON.stringify(doc, null, 2)}\n`;
     await this.storage.write(path, content);
-    this.lastSerialized.set(kind, content);
+    this.lastSerialized.set('favorites', content);
   }
 
-  // --- Favorites ---
+  private async persistReadLater(): Promise<void> {
+    const path = this.filePath('read-later');
+    if (!this.readLaterWritable) {
+      const reason = this.errors.get('read-later')?.message ?? 'File is corrupted';
+      throw new Error(`Cannot write read-later list while ${path} is invalid: ${reason}`);
+    }
+    const doc = buildReadLaterDocument(this.readLater.values(), this.readLaterDocMeta);
+    const content = `${JSON.stringify(doc, null, 2)}\n`;
+    await this.storage.write(path, content);
+    this.lastSerialized.set('read-later', content);
+  }
+
+  private assertReadLaterWritable(): void {
+    if (!this.readLaterWritable) {
+      const path = this.filePath('read-later');
+      const reason = this.errors.get('read-later')?.message ?? 'File is corrupted';
+      throw new Error(`Cannot modify read-later list while ${path} is invalid: ${reason}`);
+    }
+  }
+
+  // --- Favorites (v1) ---
 
   isFavorite(feedId: string, articleId: string): boolean {
     return this.favorites.has(itemKey(feedId, articleId));
   }
 
   getFavorites(): readonly StoredArticleItem[] {
-    return [...this.favorites.values()].sort((a, b) => {
-      const cmp = b.addedAt.localeCompare(a.addedAt);
-      if (cmp !== 0) return cmp;
-      return (b.publishedAt || b.firstFetchedAt).localeCompare(a.publishedAt || a.firstFetchedAt);
-    });
+    return sortByAddedAtDesc(this.favorites.values());
   }
 
   async addFavorite(article: ArticleSummary, contentHtml?: string): Promise<void> {
@@ -191,7 +283,7 @@ export class UserListsService {
     };
     this.favorites.set(key, item);
     await this.enqueue('favorites', async () => {
-      await this.persist('favorites');
+      await this.persistFavorites();
       this.notify();
     });
   }
@@ -201,7 +293,7 @@ export class UserListsService {
     if (!this.favorites.has(key)) return;
     this.favorites.delete(key);
     await this.enqueue('favorites', async () => {
-      await this.persist('favorites');
+      await this.persistFavorites();
       this.notify();
     });
   }
@@ -216,41 +308,116 @@ export class UserListsService {
     }
   }
 
-  // --- Read Later ---
+  // --- Read Later (v2) ---
 
-  isReadLater(feedId: string, articleId: string): boolean {
-    return this.readLater.has(itemKey(feedId, articleId));
+  private findReadLaterEntry(feedId: string, articleId: string): ReadLaterEntry | undefined {
+    for (const entry of this.readLater.values()) {
+      if (entry.item.feedId === feedId && entry.item.id === articleId) {
+        return entry;
+      }
+    }
+    return undefined;
   }
 
-  getReadLater(): readonly StoredArticleItem[] {
-    return [...this.readLater.values()].sort((a, b) => {
-      const cmp = b.addedAt.localeCompare(a.addedAt);
-      if (cmp !== 0) return cmp;
-      return (b.publishedAt || b.firstFetchedAt).localeCompare(a.publishedAt || a.firstFetchedAt);
+  private findReadLaterEntryById(articleId: string): ReadLaterEntry | undefined {
+    for (const entry of this.readLater.values()) {
+      if (entry.item.id === articleId) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+
+  isReadLater(feedId: string, articleId: string): boolean {
+    return this.findReadLaterEntry(feedId, articleId) !== undefined;
+  }
+
+  getReadLater(): readonly ReadLaterItem[] {
+    return sortByAddedAtDesc([...this.readLater.values()].map(entry => entry.item));
+  }
+
+  getReadLaterItem(feedId: string, articleId: string): ReadLaterItem | undefined {
+    return this.findReadLaterEntry(feedId, articleId)?.item;
+  }
+
+  async addReadLaterItem(input: ReadLaterInput): Promise<ReadLaterItem> {
+    this.assertReadLaterWritable();
+    const incoming = await normalizeReadLaterEntry(input, 2);
+    if (!incoming) {
+      throw new Error('Read-later item must contain at least a title, url, id, or content');
+    }
+    const existing = this.readLater.get(incoming.key) ?? this.findReadLaterEntryById(incoming.item.id);
+    let saved: ReadLaterEntry;
+    if (existing) {
+      saved = mergeReadLaterEntries(existing, incoming);
+      this.readLater.set(existing.key, saved);
+    } else {
+      saved = incoming;
+      this.readLater.set(incoming.key, saved);
+    }
+    await this.enqueue('read-later', async () => {
+      await this.persistReadLater();
+      this.notify();
     });
+    return saved.item;
   }
 
   async addReadLater(article: ArticleSummary, contentHtml?: string): Promise<void> {
-    const key = itemKey(article.feedId, article.id);
-    const existing = this.readLater.get(key);
-    const item: StoredArticleItem = {
-      ...article,
-      contentHtml: contentHtml ?? existing?.contentHtml,
-      addedAt: existing?.addedAt ?? new Date().toISOString(),
-    };
-    this.readLater.set(key, item);
+    this.assertReadLaterWritable();
+    const nowIso = new Date().toISOString();
+    const incoming = await normalizeReadLaterEntry(
+      {
+        ...article,
+        ...(contentHtml !== undefined ? { contentHtml } : {}),
+        kind: 'article',
+        source: {
+          type: 'rss',
+          feedId: article.feedId,
+        },
+        addedAt: nowIso,
+        status: 'unread',
+      },
+      2,
+      nowIso,
+    );
+    if (!incoming) return;
+
+    const existing = this.readLater.get(incoming.key) ?? this.findReadLaterEntry(article.feedId, article.id);
+    if (existing) {
+      const merged = mergeReadLaterEntries(existing, incoming);
+      // Preserve explicit contentHtml passed during RSS save/toggle if provided.
+      if (contentHtml !== undefined && !merged.item.contentHtml) {
+        merged.item.contentHtml = contentHtml;
+      }
+      this.readLater.set(existing.key, merged);
+    } else {
+      this.readLater.set(incoming.key, incoming);
+    }
+
     await this.enqueue('read-later', async () => {
-      await this.persist('read-later');
+      await this.persistReadLater();
       this.notify();
     });
   }
 
   async removeReadLater(feedId: string, articleId: string): Promise<void> {
-    const key = itemKey(feedId, articleId);
-    if (!this.readLater.has(key)) return;
-    this.readLater.delete(key);
+    this.assertReadLaterWritable();
+    const entry = this.findReadLaterEntry(feedId, articleId);
+    if (!entry) return;
+    this.readLater.delete(entry.key);
     await this.enqueue('read-later', async () => {
-      await this.persist('read-later');
+      await this.persistReadLater();
+      this.notify();
+    });
+  }
+
+  async removeReadLaterById(articleId: string): Promise<void> {
+    this.assertReadLaterWritable();
+    const entry = this.findReadLaterEntryById(articleId);
+    if (!entry) return;
+    this.readLater.delete(entry.key);
+    await this.enqueue('read-later', async () => {
+      await this.persistReadLater();
       this.notify();
     });
   }
@@ -269,6 +436,6 @@ export class UserListsService {
 
   getStoredArticle(feedId: string, articleId: string): StoredArticleItem | undefined {
     const key = itemKey(feedId, articleId);
-    return this.favorites.get(key) ?? this.readLater.get(key);
+    return this.favorites.get(key) ?? this.findReadLaterEntry(feedId, articleId)?.item;
   }
 }

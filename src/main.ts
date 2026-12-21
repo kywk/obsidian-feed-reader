@@ -108,6 +108,9 @@ export default class FeedReaderPlugin extends Plugin {
       void this.reconcileSources(snapshot.document.feeds).catch(error => this.notice(error));
     }));
     this.register(this.readState.subscribe((_id, result) => { if (!result.ok) this.notice(`${result.error.path}: ${result.error.message}`); }));
+    this.register(this.userLists.onError(err => { if (!this.stopped) this.notice(`${err.path}: ${err.message}`); }));
+    const initialReadLaterErr = this.userLists.getError('read-later');
+    if (initialReadLaterErr) this.notice(`${initialReadLaterErr.path}: ${initialReadLaterErr.message}`);
     const reloadState = (path: string): void => {
       const prefix = `${this.readState.directory}/`;
       if (this.stopped || !path.startsWith(prefix) || !path.endsWith('.json')) return;
