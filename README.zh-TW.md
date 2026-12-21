@@ -56,9 +56,9 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
 - **自訂筆記模板與編輯保護**：
   - 自由定義檔名、Properties YAML 及內文模板（支援 `{{title}}`、`{{feed}}`、`{{link}}`、`{{date}}`、`{{content}}` 變數）。
   - 保存後的人工筆記內容絕對安全，重複保存不覆寫既有修改。
-- **本機 AI 摘要與全文增強**：
+- **OpenAI 相容 AI 摘要、相關筆記與全文增強**：
   - 於 Markdown 筆記中執行命令：抓取原文全文、產生 AI 摘要與主題 tags、或一鍵全文＋摘要。
-  - 支援本機 CLI 工具，兼顧隱私與自訂 Prompt。
+  - 連線至您設定的 OpenAI 相容 `/chat/completions` HTTP 端點，並可依標題／標籤比對自動附加輕量的「相關筆記」建議。
 - **完整多語系支援**：
   - 內建英文與繁體中文（zh-TW），啟動時自動偵測 Obsidian 語系。
 
@@ -74,6 +74,7 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
 - **文章保存資料夾**：保存 Markdown 筆記的目錄（預設 `Feed Reader/Articles`）。
 - **預設列表篩選**：開啟文章清單時的初始檢視（`unread` 未讀、`all` 全部、`read` 已讀、`today` 今日）。
 - **使用 j/k 切換時標為已讀**：是否在鍵盤移動焦點時自動標記已讀（預設關閉）。
+- **文章過濾規則**：每行一條規則（不分大小寫），例如 `- /shorts/`、`hide url: /ads/`、`+ rust`；僅影響顯示列表，不會刪除快取文章。
 - **語言**：選擇 `跟隨 Obsidian`（預設）、`English` 或 `繁體中文`（重啟插件生效）。
 
 ### 保存筆記模板
@@ -86,6 +87,7 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
 - **原文標題與規則**：定義全文抓取後附加或取代的標題區塊。
 - **摘要提示詞**：自訂 AI 摘要的重點結構與標籤生成要求。
 - **AI 端點（OpenAI 相容）**：設定 API 基底網址（例如 `https://api.openai.com/v1` 或 `http://localhost:11434/v1`）、選填 API 金鑰（僅儲存在此裝置的 `localStorage`）與模型名稱（例如 `gpt-4o-mini` 或 `llama3.2`），並可進行即時測試。
+- **星號文章匯入（Inoreader／FreshRSS）**：於訂閱管理 → 匯入／匯出頁面支援匯入 Google Reader API JSON 至稍候閱讀 v2（`read-later.json`）。
 
 ---
 

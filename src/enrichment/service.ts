@@ -1,7 +1,8 @@
 import type { EnrichmentSettings } from './config';
 import { updateSavedNoteDates } from '../save/note-dates';
 import { mergeSummaryTags, parseSummaryResult, summaryWithTagsPrompt } from './summary';
-import { findFullText, replaceFullText, replaceSummary, resolveSourceUrls, summaryInput, type NoteRange } from './note';
+import { findFullText, parseNote, replaceFullText, replaceSummary, resolveSourceUrls, summaryInput, type NoteRange } from './note';
+import { replaceRelatedNotes, type RelatedNote } from './related';
 
 export type EnrichmentAction = 'fetch' | 'summarize' | 'both';
 export interface NoteAccess {
@@ -16,6 +17,7 @@ export interface EnrichmentInteraction {
 export interface EnrichmentDependencies {
   fetch(url: string, signal: AbortSignal): Promise<string>;
   summarize(article: string, prompt: string, signal: AbortSignal): Promise<string>;
+  findRelatedNotes?(title: string, tags: readonly string[]): RelatedNote[];
   interaction: EnrichmentInteraction;
 }
 
@@ -63,6 +65,12 @@ export async function enrichNote(note: NoteAccess, action: EnrichmentAction, set
     const { summary, tags } = parseSummaryResult(response);
     result = replaceSummary(result, summary, action === 'summarize' ? range : undefined);
     result = mergeSummaryTags(result, tags);
+    if (deps.findRelatedNotes) {
+      const { properties } = parseNote(result);
+      const title = typeof properties.title === 'string' && properties.title.trim() ? properties.title.trim() : '';
+      const related = deps.findRelatedNotes(title, tags);
+      if (related.length > 0) result = replaceRelatedNotes(result, related);
+    }
   }
   alive(signal);
   result = updateSavedNoteDates(result);

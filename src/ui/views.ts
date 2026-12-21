@@ -19,6 +19,7 @@ import { sanitizeArticleFragment } from './content';
 import { articleMarkdownLink } from './links';
 import { isExternalReadLaterItem, type UserListsService } from '../user-lists';
 import type { ArticleSaveService } from '../save';
+import { matchesFilterRules, type ArticleFilterRule } from '../feeds/filter';
 
 export const SOURCES_VIEW = 'vault-feed-reader-sources';
 export const READER_VIEW = 'vault-feed-reader-articles';
@@ -53,6 +54,7 @@ export interface ReaderViewDependencies {
   onMarkScopeRead?: (request: ReaderScopeBatchRequest) => Promise<void> | void;
   markReadOnNavigate?: boolean;
   defaultListFilter?: ListFilter;
+  getFilterRules?: () => readonly ArticleFilterRule[];
   state?: ReaderUiState;
 }
 
@@ -469,6 +471,8 @@ export class ReaderView extends ItemView {
     }
   }
   private matches(article: ArticleSummary, scope: ReaderScope, query: string, normalizedQuery = query.toLocaleLowerCase()): boolean {
+    const rules = this.dependencies.getFilterRules?.() ?? [];
+    if (rules.length && !matchesFilterRules(article, rules)) return false;
     const filter = scopeFilter(scope), state = this.states.get(article.feedId);
     const statusMatch = filter === 'read' ? (state ? isArticleRead(state, article) : false)
       : filter === 'unread' ? (state ? !isArticleRead(state, article) : true)

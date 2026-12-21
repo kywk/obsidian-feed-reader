@@ -21,7 +21,7 @@ It adheres to a **Vault-as-Source-of-Truth** architecture:
 - **Daily Feed Triage**: Monitor dozens or hundreds of feeds efficiently with keyboard navigation (`j` / `k`), view today's updates, or filter by unread articles.
 - **Read Later & Favorites**: Triage articles on the fly. Add items to **Read Later** for deferred reading, or star them as **Favorites** for quick reference without creating notes immediately.
 - **Selective Markdown Notes**: Save noteworthy articles into Markdown notes with customizable frontmatter and body templates. Re-saving opens the existing note without overwriting manual notes.
-- **AI-Powered Note Enrichment**: Use Obsidian command palette actions on saved notes to extract full article text and generate structured AI summaries with topic tags using any OpenAI-compatible HTTP endpoint (e.g. OpenAI, Ollama, LM Studio, OpenRouter).
+- **AI-Powered Note Enrichment**: Use Obsidian command palette actions on saved notes to extract full article text, generate structured AI summaries with topic tags using any OpenAI-compatible HTTP endpoint (e.g. OpenAI, Ollama, LM Studio, OpenRouter), and append lightweight **related vault note** suggestions based on titles and tags.
 
 ---
 
@@ -50,7 +50,7 @@ It adheres to a **Vault-as-Source-of-Truth** architecture:
     | `s` | Save note or reveal existing note |
     | `Esc` | Return to article list |
 - **Vault-Centric Storage**:
-  - Subscriptions saved in YAML (`feeds.yaml`), with full OPML / YAML / TOML import & export.
+  - Subscriptions saved in YAML (`feeds.yaml`), with full OPML / YAML / TOML import & export, plus **Inoreader / FreshRSS starred articles JSON import** into Read Later v2.
   - Reading state and user lists stored in JSON within `${rootFolder}/state/`.
   - Articles cached locally up to 500 items per feed; cache eviction never alters reading state or saved notes.
 - **Note Templates & Preserved Edits**:
@@ -74,6 +74,7 @@ Access settings via **Settings → Vault Feed Reader**:
 - **Saved articles folder**: Vault-relative folder for saved notes (default: `Feed Reader/Articles`).
 - **Default list filter**: Initial filter when opening lists (`unread`, `all`, `read`, or `today`).
 - **Mark read on j/k navigation**: Automatically mark articles as read when navigating with `j`/`k` (default: disabled).
+- **Article filter rules**: Line-based case-insensitive URL/keyword rules (e.g. `- /shorts/`, `hide url: /ads/`, `+ rust`). Applied non-destructively to displayed lists without deleting cached articles.
 - **Language**: Choose `Follow Obsidian` (default), `English`, or `繁體中文` (requires reload).
 
 ### Saved Note Templates

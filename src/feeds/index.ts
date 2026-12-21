@@ -10,6 +10,8 @@ export type {
   FeedRefreshSuccess,
 } from './refresh-service';
 export { assertHttpUrl, createObsidianFeedTransport } from './transport';
+export { parseFilterRules, matchesFilterRules } from './filter';
+export type { ArticleFilterRule, FilterRuleAction, FilterRuleTarget } from './filter';
 export type {
   FeedTransport,
   FeedTransportResponse,

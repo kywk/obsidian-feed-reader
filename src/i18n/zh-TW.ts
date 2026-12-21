@@ -163,6 +163,8 @@ export const zhTW = {
   "Add whole-body rule": "新增全文條件",
   "Summary prompt": "摘要提示詞",
   "Controls summary content. The plugin also requests topic tags in the same response, merges existing tags, and requires JSON output.": "控制摘要內容；插件會另外要求同次生成主題 tags，合併既有標籤，並使用 JSON 回傳格式。",
+  "Restore default prompt": "重設為預設提示詞",
+  "Preview full system prompt sent to AI": "預覽實際送給 AI 的完整系統提示詞",
   "Apply article settings": "套用文章設定",
   "Article settings saved": "文章設定已儲存",
   "AI endpoint (OpenAI-compatible)": "AI 端點（OpenAI 相容）",
@@ -257,5 +259,13 @@ export const zhTW = {
   "Video": "影片",
   "Other": "其他",
   "Archived": "已封存",
-  "No content available.": "沒有內容。"
+  "No content available.": "沒有內容。",
+  "Article filter rules": "文章過濾規則",
+  "One rule per line (case-insensitive). Example: \"- /shorts/\", \"hide url: /ads/\", \"+ rust\". Comments start with #. Filters display non-destructively without deleting cached articles.": "每行一條規則（不分大小寫）。範例：「- /shorts/」、「hide url: /ads/」、「+ rust」。以 # 開頭為註解。僅影響顯示列表，不會刪除快取文章。",
+  "Import starred articles (Inoreader / FreshRSS)": "匯入星號文章（Inoreader / FreshRSS）",
+  "Import Google Reader API JSON exports into Read Later v2. Existing entries are merged without duplicates.": "將 Google Reader API JSON 匯出檔匯入稍候閱讀 v2。既有條目會自動去重合併。",
+  "Choose starred articles JSON": "選擇星號文章 JSON 檔",
+  "Starred articles JSON": "星號文章 JSON 內容",
+  "Import starred articles": "匯入星號文章",
+  "Imported {added} starred articles ({merged} merged)": "已匯入 {added} 篇星號文章（{merged} 篇合併）"
 } as const;

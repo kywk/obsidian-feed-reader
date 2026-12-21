@@ -8,9 +8,9 @@ import type { Article, FeedSource, ListFilter } from './domain/models';
 import { DEFAULT_ENRICHMENT, type EnrichmentSettings } from './enrichment/config';
 import { displayEnrichmentSettings } from './enrichment/settings-ui';
 
-export interface FeedReaderSettings extends NoteTemplates { language: Language; rootFolder: string; subscriptionsPath: string; savedArticlesFolder: string; markReadOnNavigate: boolean; defaultListFilter: ListFilter; enrichment: EnrichmentSettings; }
+export interface FeedReaderSettings extends NoteTemplates { language: Language; rootFolder: string; subscriptionsPath: string; savedArticlesFolder: string; markReadOnNavigate: boolean; defaultListFilter: ListFilter; articleFilterRules: string; enrichment: EnrichmentSettings; }
 export const DEFAULT_ROOT_FOLDER = 'Feed Reader';
-export const DEFAULT_SETTINGS: FeedReaderSettings = { ...DEFAULT_NOTE_TEMPLATES, language: 'auto', rootFolder: DEFAULT_ROOT_FOLDER, subscriptionsPath: `${DEFAULT_ROOT_FOLDER}/feeds.yaml`, savedArticlesFolder: `${DEFAULT_ROOT_FOLDER}/Articles`, markReadOnNavigate: false, defaultListFilter: 'unread', enrichment: DEFAULT_ENRICHMENT };
+export const DEFAULT_SETTINGS: FeedReaderSettings = { ...DEFAULT_NOTE_TEMPLATES, language: 'auto', rootFolder: DEFAULT_ROOT_FOLDER, subscriptionsPath: `${DEFAULT_ROOT_FOLDER}/feeds.yaml`, savedArticlesFolder: `${DEFAULT_ROOT_FOLDER}/Articles`, markReadOnNavigate: false, defaultListFilter: 'unread', articleFilterRules: '', enrichment: DEFAULT_ENRICHMENT };
 export function isVaultRelative(path: string): boolean {
   return path.length > 0 && !/^(\/|[A-Za-z]:)/.test(path) && !path.includes('\\') && path.split('/').every(part => Boolean(part) && part !== '.' && part !== '..');
 }
@@ -48,6 +48,14 @@ export class FeedReaderSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.defaultListFilter).onChange(value => this.apply(() => this.plugin.changeDefaultListFilter(value as ListFilter))));
     new Setting(this.containerEl).setName(t("Mark read on j/k navigation"))
       .addToggle(toggle => toggle.setValue(this.plugin.settings.markReadOnNavigate).onChange(value => this.apply(() => this.plugin.changeMarkReadOnNavigate(value))));
+    let filterRules = this.plugin.settings.articleFilterRules ?? '';
+    new Setting(this.containerEl).setName(t("Article filter rules")).setDesc(t("One rule per line (case-insensitive). Example: \"- /shorts/\", \"hide url: /ads/\", \"+ rust\". Comments start with #. Filters display non-destructively without deleting cached articles."))
+      .addTextArea(text => {
+        text.setPlaceholder('# Hide YouTube Shorts\nhide url: /shorts/\n- sponsored');
+        text.setValue(filterRules).onChange(value => { filterRules = value; });
+        text.inputEl.rows = 4;
+      })
+      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeArticleFilterRules(filterRules)); }));
     this.displayNoteTemplates();
     this.cleanupEnrichment = displayEnrichmentSettings(this.containerEl, this.plugin.settings.enrichment, value => this.plugin.changeEnrichment(value), this.plugin.enrichment);
     new Setting(this.containerEl).setName(t("Open reader")).addButton(button => button.setButtonText(t("Open")).onClick(() => { void this.apply(() => this.plugin.openReader()); }));

@@ -4,6 +4,7 @@ import { DEFAULT_LLM_ENDPOINT, summarizeWithEndpoint, type HttpPost, type LlmEnd
 import { fetchArticle } from './fetch';
 import type { EnrichmentSettings } from './config';
 import { enrichNote, type EnrichmentAction } from './service';
+import { findRelatedNotes, type NoteCandidate } from './related';
 
 const ENDPOINT_KEY = 'vault-feed-reader:llm-endpoint:v1';
 
@@ -134,6 +135,18 @@ export class EnrichmentController {
           return { status: response.status, text: response.text, headers: response.headers };
         }, { signal })).markdown,
         summarize: (article, prompt, signal) => summarizeWithEndpoint(endpoint, obsidianPost, { article, prompt, signal }),
+        findRelatedNotes: (title, tags) => {
+          const candidates: NoteCandidate[] = app.vault.getMarkdownFiles().map(note => {
+            const cache = app.metadataCache.getFileCache(note);
+            const fmTags = cache?.frontmatter?.tags;
+            const noteTags: string[] = [];
+            if (typeof fmTags === 'string') noteTags.push(...fmTags.split(/[,\s]+/u).filter(Boolean));
+            else if (Array.isArray(fmTags)) noteTags.push(...fmTags.filter((item): item is string => typeof item === 'string'));
+            if (cache?.tags) noteTags.push(...cache.tags.map(entry => entry.tag));
+            return { path: note.path, title: note.basename, tags: noteTags };
+          });
+          return findRelatedNotes(candidates, { title: title || file.basename, tags, excludePath: file.path });
+        },
         interaction: {
           choose: (title, options, signal) => this.choose(translateMessage(title), options, signal),
           review: async (result, signal) => (await this.choose(t("Note content changed"), [t("Replace current note with result")], signal, result)) === 0,

@@ -362,6 +362,32 @@ export class UserListsService {
     return saved.item;
   }
 
+  async importReadLaterItems(inputs: readonly ReadLaterInput[]): Promise<{ added: number; merged: number }> {
+    this.assertReadLaterWritable();
+    let added = 0;
+    let merged = 0;
+    const nowIso = new Date().toISOString();
+    for (const input of inputs) {
+      const incoming = await normalizeReadLaterEntry(input, 2, nowIso);
+      if (!incoming) continue;
+      const existing = this.readLater.get(incoming.key) ?? this.findReadLaterEntryById(incoming.item.id);
+      if (existing) {
+        this.readLater.set(existing.key, mergeReadLaterEntries(existing, incoming));
+        merged += 1;
+      } else {
+        this.readLater.set(incoming.key, incoming);
+        added += 1;
+      }
+    }
+    if (added > 0 || merged > 0) {
+      await this.enqueue('read-later', async () => {
+        await this.persistReadLater();
+        this.notify();
+      });
+    }
+    return { added, merged };
+  }
+
   async addReadLater(article: ArticleSummary, contentHtml?: string): Promise<void> {
     this.assertReadLaterWritable();
     const nowIso = new Date().toISOString();

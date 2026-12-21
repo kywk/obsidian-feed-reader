@@ -5,6 +5,7 @@ import type { SubscriptionService, SubscriptionFormat } from '../../subscription
 
 import { AddSourceModal } from './source-modal';
 import { createObsidianFeedTransport, type FeedTransport } from '../../feeds/transport';
+import { parseStarredExport, type UserListsService } from '../../user-lists';
 
 export const MANAGE_VIEW = 'vault-feed-reader-manage';
 
@@ -17,7 +18,7 @@ export class ManageSubscriptionsView extends ItemView {
   private section: 'sources' | 'folders' = 'sources';
   private query = '';
   private offset = 0;
-  constructor(leaf: WorkspaceLeaf, private readonly service: SubscriptionService, private readonly refresh: (sources: readonly FeedSource[]) => Promise<void>, private readonly transport: FeedTransport = createObsidianFeedTransport(requestUrl)) { super(leaf); }
+  constructor(leaf: WorkspaceLeaf, private readonly service: SubscriptionService, private readonly refresh: (sources: readonly FeedSource[]) => Promise<void>, private readonly transport: FeedTransport = createObsidianFeedTransport(requestUrl), private readonly userLists?: UserListsService) { super(leaf); }
   getViewType(): string { return MANAGE_VIEW; }
   getDisplayText(): string { return t("Manage RSS sources"); }
   getIcon(): string { return 'list-tree'; }
@@ -148,5 +149,23 @@ export class ManageSubscriptionsView extends ItemView {
       if (mode === 'replace') this.confirm(t("Replace all subscriptions?"), t("Sources missing from this document will be unsubscribed and their local article cache removed. Reading history and saved notes remain."), () => this.service.import(contents, format, 'replace'));
       else void this.run(() => this.service.import(contents, format, 'merge'));
     }));
+    if (this.userLists) {
+      const userLists = this.userLists;
+      new Setting(this.contentEl).setName(t("Import starred articles (Inoreader / FreshRSS)")).setHeading();
+      this.contentEl.createEl('p', { text: t("Import Google Reader API JSON exports into Read Later v2. Existing entries are merged without duplicates.") });
+      const starredFile = this.contentEl.createEl('input', { type: 'file', attr: { accept: '.json', 'aria-label': t("Choose starred articles JSON") } });
+      const starredArea = this.contentEl.createEl('textarea', { cls: 'vfr-subscriptions-document', attr: { rows: '8', 'aria-label': t("Starred articles JSON"), spellcheck: 'false' } });
+      starredFile.addEventListener('change', () => {
+        const selected = starredFile.files?.[0];
+        if (selected) void selected.text().then(text => { if (!this.closed && this.page === 'transfer') starredArea.value = text; }).catch(error => new Notice(String(error)));
+      });
+      new Setting(this.contentEl).addButton(button => button.setButtonText(t("Import starred articles")).onClick(() => {
+        void this.run(async () => {
+          const items = parseStarredExport(starredArea.value);
+          const result = await userLists.importReadLaterItems(items);
+          new Notice(t('Imported {added} starred articles ({merged} merged)', { added: result.added, merged: result.merged }));
+        }, () => {});
+      }));
+    }
   }
 }

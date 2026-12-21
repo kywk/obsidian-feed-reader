@@ -6,7 +6,7 @@ import { SubscriptionService, VaultSubscriptionStorage, serializeSubscriptions, 
 import { ReadStateService, VaultReadStateStorage } from './read-state';
 import { UserListsService, VaultUserListStorage } from './user-lists';
 import { IndexedDbArticleCache } from './cache';
-import { FeedRefreshService, createObsidianFeedTransport } from './feeds';
+import { FeedRefreshService, createObsidianFeedTransport, parseFilterRules } from './feeds';
 import { ArticleSaveService, ObsidianSavedNoteStorage } from './save';
 import { sanitizeArticleHtml } from './ui/content';
 import { MANAGE_VIEW, ManageSubscriptionsView } from './ui/manage/subscriptions';
@@ -83,6 +83,7 @@ export default class FeedReaderPlugin extends Plugin {
       userLists: this.userLists,
       state: createReaderUiState(this.settings.defaultListFilter), markReadOnNavigate: this.settings.markReadOnNavigate,
       defaultListFilter: this.settings.defaultListFilter,
+      getFilterRules: () => parseFilterRules(this.settings.articleFilterRules ?? ''),
       getSavedArticles: () => this.saves.listSavedArticles(),
       isArticleSaved: (feedId, articleId) => this.saves.isSaved(feedId, articleId),
       onSaveSubscription: {
@@ -101,7 +102,7 @@ export default class FeedReaderPlugin extends Plugin {
     };
     this.registerView(SOURCES_VIEW, leaf => new SourcesView(leaf, this.dependencies));
     this.registerView(READER_VIEW, leaf => new ReaderView(leaf, this.dependencies));
-    this.registerView(MANAGE_VIEW, leaf => new ManageSubscriptionsView(leaf, this.subscriptions, sources => this.refreshFeeds(sources)));
+    this.registerView(MANAGE_VIEW, leaf => new ManageSubscriptionsView(leaf, this.subscriptions, sources => this.refreshFeeds(sources), undefined, this.userLists));
     this.scheduler = new ReaderScheduler(() => this.refreshFeeds(this.subscriptions.getSnapshot().document.feeds), undefined, error => this.notice(error));
     this.register(this.subscriptions.subscribe(snapshot => {
       if (this.stopped || this.switchingPath || !snapshot.writable) return;
@@ -382,6 +383,13 @@ export default class FeedReaderPlugin extends Plugin {
     this.settings.markReadOnNavigate = value;
     try { await this.saveSettings(); } catch (error) { this.settings.markReadOnNavigate = previous; throw error; }
     this.dependencies.markReadOnNavigate = value;
+  }
+
+  async changeArticleFilterRules(value: string): Promise<void> {
+    const previous = this.settings.articleFilterRules;
+    this.settings.articleFilterRules = value;
+    try { await this.saveSettings(); } catch (error) { this.settings.articleFilterRules = previous; throw error; }
+    this.refreshViews();
   }
 
   async changeDefaultListFilter(value: ListFilter): Promise<void> {
