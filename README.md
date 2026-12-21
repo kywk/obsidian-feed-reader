@@ -100,4 +100,9 @@ Access settings via **Settings → Vault Feed Reader**:
   - Images in articles load from remote hosts specified by feeds.
   - No telemetry, analytics, trackers, user accounts, or cloud server intermediaries.
   - AI summaries execute entirely through your local CLI installations.
+- **Desktop Node.js API Disclosure** (`isDesktopOnly: true`):
+  - All vault data (subscriptions, read states, favorites, read-later list, and saved notes) uses the Obsidian `Vault` API exclusively; article cache uses IndexedDB; network requests use `requestUrl`.
+  - Node.js `fs` / `child_process` are imported **only** in [`src/enrichment/agents.ts`](src/enrichment/agents.ts) for the optional local AI CLI summary commands:
+    - `node:fs` (`readdir`, `access`, `stat`, `mkdtemp`, `rm`): locates user-installed CLI executables (`codex`, `claude`, `opencode`, `pi`, or custom path, including `~/.nvm/versions/node/*/bin`) and creates/removes an isolated temporary working directory so the CLI does not load vault files or instructions.
+    - `node:child_process` (`spawn`): invokes the selected CLI only when the user explicitly runs a summary command or clicks Test in Settings, with `shell: false`, JSON input over `stdin`, timeouts, and output-size limits.
 - **License**: [MIT License](LICENSE).

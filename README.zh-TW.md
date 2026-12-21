@@ -100,4 +100,9 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
   - 內文圖片依來源設定由第三方圖片伺服器載入。
   - 無任何分析追蹤碼、遙測、廣告、使用者帳號或開發者中繼伺服器。
   - AI 摘要皆透過您本機安裝的 CLI 工具執行，插件本身不轉發任何筆記內容。
+- **桌面版 Node.js API 權限說明**（`isDesktopOnly: true`）：
+  - 所有 Vault 資料（訂閱清單、閱讀狀態、我的最愛、稍候閱讀與保存筆記）皆只使用 Obsidian `Vault` API；文章快取使用 IndexedDB；網路請求使用 `requestUrl`。
+  - Node.js `fs` 與 `child_process` **僅**在 [`src/enrichment/agents.ts`](src/enrichment/agents.ts) 中供可選的「本機 AI CLI 摘要」命令使用：
+    - `node:fs`（`readdir`、`access`、`stat`、`mkdtemp`、`rm`）：偵測使用者本機安裝的 CLI 執行檔（`codex`、`claude`、`opencode`、`pi` 或自訂路徑，含 `~/.nvm/versions/node/*/bin`），並建立／清除隔離的暫存工作目錄，避免 CLI 讀取 Vault 檔案或專案指令。
+    - `node:child_process`（`spawn`）：僅在使用者主動執行摘要命令或於設定頁測試時呼叫，採 `shell: false`、透過 `stdin` 傳入 JSON 文章資料，並設有逾時與輸出大小上限。
 - **授權條款**：[MIT License](LICENSE)。
