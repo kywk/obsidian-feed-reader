@@ -146,7 +146,7 @@ describe('note enrichment orchestration', () => {
   it('rejects empty summaries without changing the note', async () => {
     const s = setup();
     s.summarize.mockResolvedValue('  ');
-    await expect(s.run('summarize')).rejects.toThrow('Agent 沒有回傳摘要');
+    await expect(s.run('summarize')).rejects.toThrow('AI 端點沒有回傳摘要');
     expect(s.compareAndWrite).not.toHaveBeenCalled();
   });
 

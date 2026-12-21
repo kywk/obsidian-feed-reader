@@ -85,7 +85,7 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
 - **原文網址欄位**：設定 Properties 中存放網址的鍵值（預設 `feed_reader_url, source, url`）。
 - **原文標題與規則**：定義全文抓取後附加或取代的標題區塊。
 - **摘要提示詞**：自訂 AI 摘要的重點結構與標籤生成要求。
-- **本機 Agent**：選擇內建 CLI（`codex`、`claude`、`opencode`、`pi`）或自訂 CLI 執行檔路徑與參數，並可進行即時測試。
+- **AI 端點（OpenAI 相容）**：設定 API 基底網址（例如 `https://api.openai.com/v1` 或 `http://localhost:11434/v1`）、選填 API 金鑰（僅儲存在此裝置的 `localStorage`）與模型名稱（例如 `gpt-4o-mini` 或 `llama3.2`），並可進行即時測試。
 
 ---
 
@@ -96,13 +96,10 @@ Vault Feed Reader 將流暢高效的現代 RSS 閱讀體驗整合進 Obsidian，
   - **社群外掛市場**：於 Obsidian 設定中的「社群外掛」搜尋 `Vault Feed Reader` 點選安裝並啟用。
   - **手動安裝**：從 [GitHub Releases](https://github.com/kywk/obsidian-feed-reader/releases) 下載最新 `main.js`、`manifest.json`、`styles.css`，放置於 Vault 的 `.obsidian/plugins/vault-feed-reader/` 目錄並啟用。
 - **網路與隱私聲明**：
-  - 僅透過 HTTP(S) 直接向您訂閱的公開 RSS / Atom 來源發送請求以抓取文章。
+  - 僅透過 HTTP(S) 直接向您訂閱的公開 RSS / Atom 來源發送請求以抓取文章，以及在執行 AI 摘要或測試時連線至您自行設定的 OpenAI 相容端點。
   - 內文圖片依來源設定由第三方圖片伺服器載入。
   - 無任何分析追蹤碼、遙測、廣告、使用者帳號或開發者中繼伺服器。
-  - AI 摘要皆透過您本機安裝的 CLI 工具執行，插件本身不轉發任何筆記內容。
-- **桌面版 Node.js API 權限說明**（`isDesktopOnly: true`）：
-  - 所有 Vault 資料（訂閱清單、閱讀狀態、我的最愛、稍候閱讀與保存筆記）皆只使用 Obsidian `Vault` API；文章快取使用 IndexedDB；網路請求使用 `requestUrl`。
-  - Node.js `fs` 與 `child_process` **僅**在 [`src/enrichment/agents.ts`](src/enrichment/agents.ts) 中供可選的「本機 AI CLI 摘要」命令使用：
-    - `node:fs`（`readdir`、`access`、`stat`、`mkdtemp`、`rm`）：偵測使用者本機安裝的 CLI 執行檔（`codex`、`claude`、`opencode`、`pi` 或自訂路徑，含 `~/.nvm/versions/node/*/bin`），並建立／清除隔離的暫存工作目錄，避免 CLI 讀取 Vault 檔案或專案指令。
-    - `node:child_process`（`spawn`）：僅在使用者主動執行摘要命令或於設定頁測試時呼叫，採 `shell: false`、透過 `stdin` 傳入 JSON 文章資料，並設有逾時與輸出大小上限。
+- **零 Node.js CLI／檔案系統 API 聲明**：
+  - 所有 Vault 資料（訂閱清單、閱讀狀態、我的最愛、稍候閱讀與保存筆記）皆只使用 Obsidian `Vault` API；文章快取使用 IndexedDB；網路請求（來源更新、全文擷取與 AI 摘要）皆使用 `requestUrl`。
+  - 插件 bundle 不再引用任何 Node.js `fs`、`child_process`、`os` 或 `path` 模組。（目前仍維持 `isDesktopOnly: true`，用於透過 `FileSystemAdapter` 分區本機 IndexedDB 快取。）
 - **授權條款**：[MIT License](LICENSE)。

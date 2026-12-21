@@ -137,38 +137,31 @@ it('edits and reorders article rules as a draft and preserves them through valid
   expect(settings.enrichment.rules).toEqual([]);
 });
 
-it('keeps local command edits and the default agent in a draft until Apply', async () => {
-  const local = {
-    agents: [
-      { id: 'codex', kind: 'codex', name: 'Codex', command: 'codex', args: 'exec -' },
-      { id: 'claude', kind: 'claude', name: 'Claude', command: 'claude', args: '-p' },
-    ],
-    defaultId: 'codex', detected: [],
-  };
-  const controller = { local, saveLocal: vi.fn(), detect: vi.fn(async () => [{ id: 'codex', installed: true }]), test: vi.fn() };
+it('keeps AI endpoint edits in a draft until Apply and validates before saving', async () => {
+  const endpoint = { baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' };
+  const controller = { endpoint, saveEndpoint: vi.fn(), test: vi.fn(async () => 'OK') };
   const plugin = { settings: structuredClone(DEFAULT_SETTINGS), enrichment: controller };
   const tab = new FeedReaderSettingTab({} as never, plugin as never);
   tab.display();
   const section = tab.containerEl.querySelector('.vfr-enrichment-settings')!;
-  await vi.waitFor(() => expect(section.textContent).toContain('Codex · Detected'));
-  editInput(inputsNamed(section, "Executable name or absolute path")[1]!, '/custom/bin/claude');
-  editInput(inputsNamed(section, "Custom arguments")[1]!, '-p --model "preferred model"');
-  const defaults = [...section.querySelectorAll('button')].filter(button => button.textContent === "Set as default");
-  defaults[1]!.click();
-  expect(controller.saveLocal).not.toHaveBeenCalled();
-  expect(local.defaultId).toBe('codex');
-  expect(local.agents[1]!.command).toBe('claude');
-  editInput(inputsNamed(section, "Custom arguments")[1]!, '-p "unterminated');
-  clickNamed(section, "Apply local settings");
-  expect(controller.saveLocal).not.toHaveBeenCalled();
-  expect(inputsNamed(section, "Executable name or absolute path")[1]!.value).toBe('/custom/bin/claude');
-  editInput(inputsNamed(section, "Custom arguments")[1]!, '-p --model "preferred model"');
-  clickNamed(section, "Apply local settings");
-  expect(controller.saveLocal).toHaveBeenCalledWith(expect.objectContaining({ defaultId: 'claude', agents: expect.arrayContaining([
-    expect.objectContaining({ id: 'claude', command: '/custom/bin/claude', args: '-p --model "preferred model"' }),
-  ]) }));
-  clickNamed(section, "Detect saved configurations again");
-  await vi.waitFor(() => expect(controller.detect).toHaveBeenCalledTimes(2));
+  editInput(inputsNamed(section, 'API base URL')[0]!, 'http://localhost:11434/v1');
+  editInput(inputsNamed(section, 'API key')[0]!, 'secret-key');
+  editInput(inputsNamed(section, 'Model')[0]!, 'llama3.2');
+  expect(controller.saveEndpoint).not.toHaveBeenCalled();
+  expect(endpoint.baseUrl).toBe('https://api.openai.com/v1');
+  editInput(inputsNamed(section, 'API base URL')[0]!, 'ftp://invalid');
+  clickNamed(section, 'Apply AI settings');
+  expect(controller.saveEndpoint).not.toHaveBeenCalled();
+  expect(section.textContent).toContain('http');
+  editInput(inputsNamed(section, 'API base URL')[0]!, 'http://localhost:11434/v1');
+  clickNamed(section, 'Apply AI settings');
+  expect(controller.saveEndpoint).toHaveBeenCalledWith({
+    baseUrl: 'http://localhost:11434/v1',
+    apiKey: 'secret-key',
+    model: 'llama3.2',
+  });
+  clickNamed(section, 'Test');
+  await vi.waitFor(() => expect(controller.test).toHaveBeenCalledTimes(1));
   tab.hide();
 });
 

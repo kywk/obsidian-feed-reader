@@ -1,12 +1,11 @@
 import { t, translateMessage } from '../i18n';
 import { MarkdownView, Modal, Notice, Setting, TFile, requestUrl, type App, type Plugin } from 'obsidian';
-import { DEFAULT_AGENT_CONFIGS, detectAgents, summarizeWithAgent, type AgentConfig, type DetectedAgent } from './agents';
+import { DEFAULT_LLM_ENDPOINT, summarizeWithEndpoint, type HttpPost, type LlmEndpointConfig } from './llm';
 import { fetchArticle } from './fetch';
 import type { EnrichmentSettings } from './config';
 import { enrichNote, type EnrichmentAction } from './service';
 
-export interface LocalAgents { agents: AgentConfig[]; defaultId: string; detected: DetectedAgent[]; }
-const LOCAL_KEY = 'vault-feed-reader:local-agents:v1';
+const ENDPOINT_KEY = 'vault-feed-reader:llm-endpoint:v1';
 
 class ChoiceModal extends Modal {
   private settled = false;
@@ -28,17 +27,22 @@ class ChoiceModal extends Modal {
   onClose(): void { if (!this.settled) this.resolve(null); this.contentEl.empty(); }
 }
 
+const obsidianPost: HttpPost = async (url, body, headers) => {
+  const response = await requestUrl({ url, method: 'POST', headers, body, throw: false });
+  return { status: response.status, text: response.text };
+};
+
 export class EnrichmentController {
-  local: LocalAgents;
+  endpoint: LlmEndpointConfig;
   private stopped = false;
   private jobs = new Map<TFile, AbortController>();
   private tests = new Set<AbortController>();
   constructor(private plugin: Plugin, private settings: () => EnrichmentSettings) {
-    const stored = plugin.app.loadLocalStorage(LOCAL_KEY) as Partial<LocalAgents> | null;
-    this.local = {
-      agents: Array.isArray(stored?.agents) ? stored.agents : DEFAULT_AGENT_CONFIGS.map(agent => ({ ...agent })),
-      defaultId: typeof stored?.defaultId === 'string' ? stored.defaultId : 'codex',
-      detected: Array.isArray(stored?.detected) ? stored.detected : [],
+    const stored = plugin.app.loadLocalStorage(ENDPOINT_KEY) as Partial<LlmEndpointConfig> | null;
+    this.endpoint = {
+      baseUrl: typeof stored?.baseUrl === 'string' ? stored.baseUrl : DEFAULT_LLM_ENDPOINT.baseUrl,
+      apiKey: typeof stored?.apiKey === 'string' ? stored.apiKey : DEFAULT_LLM_ENDPOINT.apiKey,
+      model: typeof stored?.model === 'string' ? stored.model : DEFAULT_LLM_ENDPOINT.model,
     };
   }
   register(): void {
@@ -53,23 +57,27 @@ export class EnrichmentController {
     }
     this.plugin.register(() => this.dispose());
   }
-  saveLocal(next: LocalAgents): void {
-    this.plugin.app.saveLocalStorage(LOCAL_KEY, next);
-    this.local = next;
+  saveEndpoint(next: LlmEndpointConfig): void {
+    this.plugin.app.saveLocalStorage(ENDPOINT_KEY, next);
+    this.endpoint = next;
   }
-  async detect(): Promise<DetectedAgent[]> {
-    const detected = await detectAgents(this.local.agents);
-    if (!this.stopped) this.saveLocal({ ...this.local, detected });
-    return detected;
-  }
-  async test(config: AgentConfig, signal?: AbortSignal): Promise<string> {
+  async test(config: LlmEndpointConfig, signal?: AbortSignal): Promise<string> {
     const abort = new AbortController();
     const cancel = (): void => abort.abort();
     if (this.stopped || signal?.aborted) abort.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     this.tests.add(abort);
-    try { return await summarizeWithAgent(config, { article: 'This is a connection test. No vault content is included.', prompt: 'Reply only with OK.', signal: abort.signal, timeoutMs: 60_000 }); }
-    finally { signal?.removeEventListener('abort', cancel); this.tests.delete(abort); }
+    try {
+      return await summarizeWithEndpoint(config, obsidianPost, {
+        article: 'This is a connection test. No vault content is included.',
+        prompt: 'Reply only with OK.',
+        signal: abort.signal,
+        timeoutMs: 60_000,
+      });
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      this.tests.delete(abort);
+    }
   }
   private choose(title: string, options: string[], signal: AbortSignal, preview?: string): Promise<number | null> {
     if (signal.aborted || this.stopped) return Promise.resolve(null);
@@ -90,9 +98,9 @@ export class EnrichmentController {
     cancel.addEventListener('click', () => abort.abort(), { once: true }); message.append(cancel);
     const notice = new Notice(message, 0);
     const app = this.plugin.app;
-    // Snapshot settings and selected agent for the whole operation.
+    // Snapshot settings and endpoint config for the whole operation.
     const settings = structuredClone(this.settings());
-    const agent = this.local.agents.find(item => item.id === this.local.defaultId);
+    const endpoint = { ...this.endpoint };
     const openEditors = (): MarkdownView[] => app.workspace.getLeavesOfType('markdown')
       .map(leaf => leaf.view).filter((view): view is MarkdownView => view instanceof MarkdownView && view.file === file);
     try {
@@ -125,10 +133,7 @@ export class EnrichmentController {
           const response = await requestUrl({ url: target, throw: false });
           return { status: response.status, text: response.text, headers: response.headers };
         }, { signal })).markdown,
-        summarize: (article, prompt, signal) => {
-          if (!agent) throw new Error(t("Choose a default local agent in settings"));
-          return summarizeWithAgent(agent, { article, prompt, signal });
-        },
+        summarize: (article, prompt, signal) => summarizeWithEndpoint(endpoint, obsidianPost, { article, prompt, signal }),
         interaction: {
           choose: (title, options, signal) => this.choose(translateMessage(title), options, signal),
           review: async (result, signal) => (await this.choose(t("Note content changed"), [t("Replace current note with result")], signal, result)) === 0,

@@ -59,7 +59,7 @@ export async function enrichNote(note: NoteAccess, action: EnrichmentAction, set
     if (!input.trim()) throw new Error('全文內容為空，請先擷取原文');
     const response = await deps.summarize(input, summaryWithTagsPrompt(settings.summaryPrompt), signal);
     alive(signal);
-    if (!response.trim()) throw new Error('Agent 沒有回傳摘要');
+    if (!response.trim()) throw new Error('AI 端點沒有回傳摘要');
     const { summary, tags } = parseSummaryResult(response);
     result = replaceSummary(result, summary, action === 'summarize' ? range : undefined);
     result = mergeSummaryTags(result, tags);

@@ -8,13 +8,13 @@ export function summaryWithTagsPrompt(prompt: string): string {
 export function parseSummaryResult(output: string): ArticleSummaryResult {
   const text = output.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1');
   let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new Error('Agent 摘要與標籤格式不正確，請重試（需要 JSON）'); }
-  if (!value || typeof value !== 'object') throw new Error('Agent 未回傳有效的摘要與標籤');
+  try { value = JSON.parse(text); } catch { throw new Error('AI 端點摘要與標籤格式不正確，請重試（需要 JSON）'); }
+  if (!value || typeof value !== 'object') throw new Error('AI 端點未回傳有效的摘要與標籤');
   const result = value as Partial<ArticleSummaryResult>;
-  if (typeof result.summary !== 'string' || !result.summary.trim()) throw new Error('Agent 沒有回傳摘要');
+  if (typeof result.summary !== 'string' || !result.summary.trim()) throw new Error('AI 端點沒有回傳摘要');
   if (!Array.isArray(result.tags) || !result.tags.length || result.tags.length > 8 || result.tags.some(tag =>
     typeof tag !== 'string' || tag.length > 80 || !/^[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*$/u.test(tag) || !/[\p{L}_/-]/u.test(tag))) {
-    throw new Error('Agent 回傳的 tags 無效，請重試');
+    throw new Error('AI 端點回傳的 tags 無效，請重試');
   }
   return { summary: result.summary.trim(), tags: result.tags };
 }

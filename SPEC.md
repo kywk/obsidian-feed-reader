@@ -92,10 +92,9 @@ OPML 匯入／匯出沿用訂閱管理頁及 merge／replace 流程，不改變 
 - 網址欄位可設定，預設 feed_reader_url/source/url；多個不同有效網址選擇，缺少則提示補入。
 - 原文規則支援多組有序標題及 Properties 條件整正文。第一匹配優先，重複區塊選擇；新內容使用管理標記。既有原文範圍取代（包括其人工編輯），否則附加；範圍外與 Properties 保留。
 - 摘要排除 Properties 與已有摘要，全文不明時自動背景擷取，單獨摘要命令只寫摘要，不寫全文。預設繁中概述＋3–5 重點，可自訂提示詞；AI 摘要區塊放在文章前並於重跑取代。組合命令任一步失敗不寫部分結果。
-- Codex/Claude Code/OpenCode/pi 內建與自訂 CLI；提供偵測、預設、路徑、完整參數、測試。模型與登入沿用 CLI；插件不提供安裝、登入或模型服務。設定測試使用非筆記測試文字，仍可能消耗模型額度。
-- 本機 CLI 設定使用 vault 專用 localStorage；原文規則／提示詞使用插件 data.json。CLI 以暫存 cwd、stdin、shell:false 執行，插件掌管筆記更新；不是全面 OS 沙箱，仍信任全域 CLI/MCP 設定及自訂參數。
+- **OpenAI 相容 HTTP 端點摘要（已移除 CLI 依賴，2026-12-22）**：支援任何 OpenAI 相容的 `/chat/completions` HTTP(S) 端點（例如 OpenAI、Ollama、LM Studio、OpenRouter）。API 基底網址、選填 API 金鑰（本機服務可留白）與模型名稱僅儲存於本機 vault 專用 `localStorage`（不同步至 vault）；原文規則／提示詞使用插件 `data.json`。經 Obsidian `requestUrl` 送出，設有 120 秒逾時（測試 60 秒）與 2 MiB 回應大小上限；設定測試使用非筆記測試文字，仍可能消耗模型額度。插件不再引用 Node.js `fs`、`child_process`、`os`、`path` 模組或呼叫外部 CLI。
 - 同篇單工作、背景取消、固定起始筆記；卸載取消。筆記有變動時先預覽供複製／取消／明確取代。開啟筆記經 editor 更新並由 Obsidian 自動保存，關閉筆記用 vault.process 原子比對。
-- 擷取 30 秒／下載後 5 MiB 解析上限，CLI 120 秒／2 MiB 輸出上限。取消保證不遲到寫入，不保證底層 requestUrl 終止。Windows .cmd shim 需另用原生執行檔或 wrapper。
+- 擷取 30 秒／下載後 5 MiB 解析上限，AI 端點請求 120 秒／2 MiB 回應上限。取消保證不遲到寫入，不保證底層 requestUrl 終止。
 
 驗證與已知限制見 [validation](docs/history/2026-09-22-article-enrichment/validation.md)，未執行實機或模型互通不視為已通過。
 
@@ -113,7 +112,7 @@ OPML 匯入／匯出沿用訂閱管理頁及 merge／replace 流程，不改變 
 
 ## S8 補充：AI 主題標籤（2026-09-22）
 
-單獨摘要與全文加摘要命令於同次 CLI 請求產生摘要和 3–5 個主題 tags，以 JSON summary/tags 回傳。驗證後摘要及標籤原子套用：tags 與既有文字／文字清單合併、忽略大小寫去重，不刪既有標籤；無 Properties 則建立。保留其他 Properties 與非目標正文。格式錯誤／既有 tags 不是文字或文字清單時保留原筆記並提示，不部分寫入。單獨擷取全文不生成 tags；摘要為背景擷取時仍不寫全文。
+單獨摘要與全文加摘要命令於同次 AI 端點請求產生摘要和 3–5 個主題 tags，以 JSON summary/tags 回傳。驗證後摘要及標籤原子套用：tags 與既有文字／文字清單合併、忽略大小寫去重，不刪既有標籤；無 Properties 則建立。保留其他 Properties 與非目標正文。格式錯誤／既有 tags 不是文字或文字清單時保留原筆記並提示，不部分寫入。單獨擷取全文不生成 tags；摘要為背景擷取時仍不寫全文。
 
 ## S9 我的最愛、稍候閱讀與介面導覽調整（2026-09-25）
 

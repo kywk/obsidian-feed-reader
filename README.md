@@ -21,7 +21,7 @@ It adheres to a **Vault-as-Source-of-Truth** architecture:
 - **Daily Feed Triage**: Monitor dozens or hundreds of feeds efficiently with keyboard navigation (`j` / `k`), view today's updates, or filter by unread articles.
 - **Read Later & Favorites**: Triage articles on the fly. Add items to **Read Later** for deferred reading, or star them as **Favorites** for quick reference without creating notes immediately.
 - **Selective Markdown Notes**: Save noteworthy articles into Markdown notes with customizable frontmatter and body templates. Re-saving opens the existing note without overwriting manual notes.
-- **AI-Powered Note Enrichment**: Use Obsidian command palette actions on saved notes to extract full article text and generate structured AI summaries with topic tags using local CLI agents (Claude Code, Codex, OpenCode, pi).
+- **AI-Powered Note Enrichment**: Use Obsidian command palette actions on saved notes to extract full article text and generate structured AI summaries with topic tags using any OpenAI-compatible HTTP endpoint (e.g. OpenAI, Ollama, LM Studio, OpenRouter).
 
 ---
 
@@ -56,9 +56,9 @@ It adheres to a **Vault-as-Source-of-Truth** architecture:
 - **Note Templates & Preserved Edits**:
   - Customize filename, YAML properties, and Markdown body with variables (`{{title}}`, `{{feed}}`, `{{link}}`, `{{date}}`, `{{content}}`).
   - Edits made to saved Markdown notes are strictly preserved upon future saves.
-- **Local AI Full-Text & Summaries**:
+- **OpenAI-Compatible AI Full-Text & Summaries**:
   - Command palette actions for Markdown notes: Fetch full text, Generate AI summary & tags, or both.
-  - Integrates with local AI CLI tools via stdio with custom prompts.
+  - Connects to any OpenAI-compatible `/chat/completions` HTTP endpoint with custom prompts and optional API key (stored only on this device).
 - **Multilingual Support**:
   - English and Traditional Chinese (`zh-TW`) with automatic Obsidian language detection.
 
@@ -85,7 +85,7 @@ Access settings via **Settings → Vault Feed Reader**:
 - **Original URL fields**: Comma-separated frontmatter fields to detect article URLs (default: `feed_reader_url, source, url`).
 - **Heading & Body Rules**: Target section headings for appending or replacing full text.
 - **Summary prompt**: Custom prompt requesting summary points and topic tags.
-- **Local Agent**: Select preconfigured CLI (`codex`, `claude`, `opencode`, `pi`) or specify a custom executable and arguments.
+- **AI endpoint (OpenAI-compatible)**: Configure Base URL (e.g., `https://api.openai.com/v1` or `http://localhost:11434/v1`), optional API key (stored only on this device in `localStorage`), and model identifier (e.g., `gpt-4o-mini` or `llama3.2`).
 
 ---
 
@@ -96,13 +96,10 @@ Access settings via **Settings → Vault Feed Reader**:
   - **Community Plugins**: Search for `Vault Feed Reader` in Obsidian Settings → Community Plugins and click Install.
   - **Manual Installation**: Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/kywk/obsidian-feed-reader/releases), place them in `<vault>/.obsidian/plugins/vault-feed-reader/`, and enable the plugin in Settings.
 - **Network & Privacy**:
-  - Connects strictly via HTTP(S) to public feed URLs you subscribe to.
+  - Connects strictly via HTTP(S) to public feed URLs you subscribe to, and optionally to the OpenAI-compatible AI endpoint you configure when running summary or test commands.
   - Images in articles load from remote hosts specified by feeds.
-  - No telemetry, analytics, trackers, user accounts, or cloud server intermediaries.
-  - AI summaries execute entirely through your local CLI installations.
-- **Desktop Node.js API Disclosure** (`isDesktopOnly: true`):
-  - All vault data (subscriptions, read states, favorites, read-later list, and saved notes) uses the Obsidian `Vault` API exclusively; article cache uses IndexedDB; network requests use `requestUrl`.
-  - Node.js `fs` / `child_process` are imported **only** in [`src/enrichment/agents.ts`](src/enrichment/agents.ts) for the optional local AI CLI summary commands:
-    - `node:fs` (`readdir`, `access`, `stat`, `mkdtemp`, `rm`): locates user-installed CLI executables (`codex`, `claude`, `opencode`, `pi`, or custom path, including `~/.nvm/versions/node/*/bin`) and creates/removes an isolated temporary working directory so the CLI does not load vault files or instructions.
-    - `node:child_process` (`spawn`): invokes the selected CLI only when the user explicitly runs a summary command or clicks Test in Settings, with `shell: false`, JSON input over `stdin`, timeouts, and output-size limits.
+  - No telemetry, analytics, trackers, or developer-operated cloud server intermediaries.
+- **Zero Node.js CLI / Filesystem APIs**:
+  - All vault data (subscriptions, read states, favorites, read-later list, and saved notes) uses the Obsidian `Vault` API exclusively; article cache uses IndexedDB; network requests (feeds, article fetching, and AI summaries) use `requestUrl`.
+  - No Node.js `fs`, `child_process`, `os`, or `path` modules are imported in the plugin bundle. (`isDesktopOnly: true` remains while desktop `FileSystemAdapter` is used to partition the local IndexedDB cache.)
 - **License**: [MIT License](LICENSE).

@@ -13,8 +13,8 @@ vi.mock('obsidian', () => ({
   Notice: class { constructor(message: string | DocumentFragment) { mocks.notices.push(message); } hide() {} },
 }));
 vi.mock('../../src/enrichment/service', () => ({ enrichNote: mocks.enrich }));
-vi.mock('../../src/enrichment/agents', async importOriginal => ({
-  ...await importOriginal<typeof import('../../src/enrichment/agents')>(), summarizeWithAgent: mocks.summarize,
+vi.mock('../../src/enrichment/llm', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/enrichment/llm')>(), summarizeWithEndpoint: mocks.summarize,
 }));
 import { EnrichmentController } from '../../src/enrichment/controller';
 import { DEFAULT_ENRICHMENT } from '../../src/enrichment/config';
@@ -164,13 +164,13 @@ it('reads unsaved editor text and refuses writes if any open editor changed', as
 
 it('unload cancels settings connection tests without sending vault content', async () => {
   let signal!: AbortSignal;
-  mocks.summarize.mockImplementation((_config, options: { signal: AbortSignal; article: string }) => {
+  mocks.summarize.mockImplementation((_config, _post, options: { signal: AbortSignal; article: string }) => {
     signal = options.signal;
     expect(options.article).not.toContain('Original article');
     return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }));
   });
   const context = setup();
-  const pending = context.controller.test(context.controller.local.agents[0]!);
+  const pending = context.controller.test(context.controller.endpoint);
   const rejected = expect(pending).rejects.toThrow('cancelled');
   context.controller.dispose();
   expect(signal.aborted).toBe(true);
