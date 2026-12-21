@@ -153,3 +153,17 @@ OPML 匯入／匯出沿用訂閱管理頁及 merge／replace 流程，不改變 
   - 非 RSS 條目可直接開啟閱讀（不依賴本機快取、不寫入 RSS 已讀狀態 JSON），具安全 HTTP(S) URL 時可開啟原文／複製連結，並提供手動移除按鈕；RSS 文章的加入／移除／切換行為不變。
   - 外部寫入 `read-later.json` 時即時重載並更新列表／當前閱讀畫面，插件回寫後維持完整 v2 格式與未知欄位。
 
+## S10 每週 AI 擷取與文章工具列順序（2026-12-22）
+
+- 文章閱讀工具列依序分四組並以垂直分隔線 `|` 區隔（僅在非空群組間顯示分隔線）：
+  1. `Open original`、`Copy original URL`、`Copy Markdown link`
+  2. `Save / open note`、`Capture summary`
+  3. `Add to favorites`、`Add to read later`
+  4. `Toggle read / unread`
+- `Capture summary` 使用既有的 OpenAI 相容 AI 端點，將文章歸類至每週筆記中符合樣板標題（`##`–`####`）的分類，並產生連結條目：
+  - 主項目：`- [標題](URL)`
+  - 摘要重點：最多 3 個縮排項目（`  - ...`）
+  - 建議待辦：選填、不限數量（`  - [ ] ...`）
+- 預設樣板參照 `Surfing` 週記結構（含 frontmatter、`Surfing {{start_md}} ~ {{end_md}}`、`{{categories}}`）。使用者可在設定頁自訂預設存放資料夾、每週檔名／路徑格式（含即時路徑預覽）、分類項目（每行一項，留白則由樣板標題偵測）、每週文章樣板與摘要提示詞。
+- 寫入週報採 `vault.process` 原子更新並以正規化 URL 去重，避免重複收錄；目標標題若不存在則附加於檔尾，不覆蓋既有內容。
+

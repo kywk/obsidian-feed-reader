@@ -7,10 +7,12 @@ import { sanitizeArticleHtml } from './ui/content';
 import type { Article, FeedSource, ListFilter } from './domain/models';
 import { DEFAULT_ENRICHMENT, type EnrichmentSettings } from './enrichment/config';
 import { displayEnrichmentSettings } from './enrichment/settings-ui';
+import { DEFAULT_CAPTURE, type CaptureSettings } from './capture/config';
+import { displayCaptureSettings } from './capture/settings-ui';
 
-export interface FeedReaderSettings extends NoteTemplates { language: Language; rootFolder: string; subscriptionsPath: string; savedArticlesFolder: string; markReadOnNavigate: boolean; defaultListFilter: ListFilter; articleFilterRules: string; enrichment: EnrichmentSettings; }
+export interface FeedReaderSettings extends NoteTemplates { language: Language; rootFolder: string; subscriptionsPath: string; savedArticlesFolder: string; markReadOnNavigate: boolean; defaultListFilter: ListFilter; articleFilterRules: string; enrichment: EnrichmentSettings; capture: CaptureSettings; }
 export const DEFAULT_ROOT_FOLDER = 'Feed Reader';
-export const DEFAULT_SETTINGS: FeedReaderSettings = { ...DEFAULT_NOTE_TEMPLATES, language: 'auto', rootFolder: DEFAULT_ROOT_FOLDER, subscriptionsPath: `${DEFAULT_ROOT_FOLDER}/feeds.yaml`, savedArticlesFolder: `${DEFAULT_ROOT_FOLDER}/Articles`, markReadOnNavigate: false, defaultListFilter: 'unread', articleFilterRules: '', enrichment: DEFAULT_ENRICHMENT };
+export const DEFAULT_SETTINGS: FeedReaderSettings = { ...DEFAULT_NOTE_TEMPLATES, language: 'auto', rootFolder: DEFAULT_ROOT_FOLDER, subscriptionsPath: `${DEFAULT_ROOT_FOLDER}/feeds.yaml`, savedArticlesFolder: `${DEFAULT_ROOT_FOLDER}/Articles`, markReadOnNavigate: false, defaultListFilter: 'unread', articleFilterRules: '', enrichment: DEFAULT_ENRICHMENT, capture: DEFAULT_CAPTURE };
 export function isVaultRelative(path: string): boolean {
   return path.length > 0 && !/^(\/|[A-Za-z]:)/.test(path) && !path.includes('\\') && path.split('/').every(part => Boolean(part) && part !== '.' && part !== '..');
 }
@@ -57,6 +59,7 @@ export class FeedReaderSettingTab extends PluginSettingTab {
       })
       .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeArticleFilterRules(filterRules)); }));
     this.displayNoteTemplates();
+    displayCaptureSettings(this.containerEl, this.plugin.settings.capture, this.plugin.settings.rootFolder, value => this.plugin.changeCapture(value));
     this.cleanupEnrichment = displayEnrichmentSettings(this.containerEl, this.plugin.settings.enrichment, value => this.plugin.changeEnrichment(value), this.plugin.enrichment);
     new Setting(this.containerEl).setName(t("Open reader")).addButton(button => button.setButtonText(t("Open")).onClick(() => { void this.apply(() => this.plugin.openReader()); }));
   }

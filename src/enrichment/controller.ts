@@ -62,6 +62,23 @@ export class EnrichmentController {
     this.plugin.app.saveLocalStorage(ENDPOINT_KEY, next);
     this.endpoint = next;
   }
+  async summarize(article: string, prompt: string, signal?: AbortSignal): Promise<string> {
+    const abort = new AbortController();
+    const cancel = (): void => abort.abort();
+    if (this.stopped || signal?.aborted) abort.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    this.tests.add(abort);
+    try {
+      return await summarizeWithEndpoint({ ...this.endpoint }, obsidianPost, {
+        article,
+        prompt,
+        signal: abort.signal,
+      });
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      this.tests.delete(abort);
+    }
+  }
   async test(config: LlmEndpointConfig, signal?: AbortSignal): Promise<string> {
     const abort = new AbortController();
     const cancel = (): void => abort.abort();

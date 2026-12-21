@@ -631,6 +631,69 @@ describe('Feed vs folder view layout', () => {
     root.remove();
   });
 
+  it('renders article action buttons in the requested 4-group order with dividers', async () => {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const feed = { id: 'f1', title: 'Feed 1', url: 'https://example.com/feed.xml', folderIds: [] };
+    const item = {
+      id: 'a1', feedId: 'f1', title: 'Order Test Article',
+      url: 'https://example.com/order', firstFetchedAt: '2026-09-22T00:00:00.000Z',
+    };
+    const onCaptureArticle = vi.fn(async () => {});
+    const userLists = {
+      isFavorite: () => false,
+      isReadLater: () => false,
+      getReadLaterItem: () => undefined,
+      getStoredArticle: () => undefined,
+      getFavorites: () => [],
+      getReadLater: () => [],
+      getError: () => undefined,
+      toggleFavorite: vi.fn(async () => true),
+      toggleReadLater: vi.fn(async () => true),
+      removeReadLater: vi.fn(async () => true),
+      subscribe: () => () => {},
+    } as unknown as import('../../src/user-lists').UserListsService;
+    const view = new ReaderView({ contentEl: root } as never, {
+      subscriptions: {
+        getSnapshot: () => ({ writable: true, document: { version: 1, feeds: [feed], folders: [] } }),
+        subscribe: () => () => {},
+      },
+      cache: {
+        queryMetadata: async () => ({ items: [item] }),
+        getArticle: async () => ({ ...item, contentHtml: '<p>Body</p>' }),
+      },
+      userLists,
+      onCaptureArticle,
+    });
+    try {
+      await view.onOpen();
+      root.querySelector<HTMLElement>('.vfr-article-row')!.click();
+      await vi.waitFor(() => expect(root.querySelector('.vfr-article-actions')).not.toBeNull());
+      const bar = root.querySelector('.vfr-article-actions')!;
+      const sequence = Array.from(bar.children).map(el =>
+        el.classList.contains('vfr-action-divider') ? '|' : el.getAttribute('aria-label'),
+      );
+      expect(sequence).toEqual([
+        'Open original',
+        'Copy original URL',
+        'Copy Markdown link',
+        '|',
+        'Save / open note',
+        'Capture summary',
+        '|',
+        'Add to favorites',
+        'Add to read later',
+        '|',
+        'Toggle read / unread',
+      ]);
+      root.querySelector<HTMLButtonElement>('[aria-label="Capture summary"]')!.click();
+      await vi.waitFor(() => expect(onCaptureArticle).toHaveBeenCalledTimes(1));
+    } finally {
+      await view.onClose();
+      root.remove();
+    }
+  });
+
   it('renders all articles / unread / read | today / saved / favorite / read later filter buttons and updates scope', async () => {
     const root = document.createElement('div');
     document.body.append(root);

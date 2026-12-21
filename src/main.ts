@@ -16,6 +16,17 @@ import type { Article, ArticleSummary, FeedSource, ListFilter } from './domain/m
 import { validateNoteTemplates, type NoteTemplates } from './save/templates';
 import { EnrichmentController } from './enrichment/controller';
 import { DEFAULT_ENRICHMENT, validateEnrichment, type EnrichmentSettings } from './enrichment/config';
+import { DEFAULT_CAPTURE, defaultCaptureFolder, validateCaptureSettings, type CaptureSettings } from './capture/config';
+import {
+  buildCapturePrompt,
+  extractCategories,
+  formatCaptureEntry,
+  hasCapturedUrl,
+  insertCaptureEntry,
+  parseCaptureResult,
+  renderCapturePath,
+  renderWeeklyNote,
+} from './capture/weekly';
 import { promptRootFolderAction } from './ui/root-folder-modal';
 import { ensureFolderExists } from './vault-utils';
 
@@ -63,6 +74,14 @@ export default class FeedReaderPlugin extends Plugin {
     this.settings.language = normalizeLanguage(this.settings.language);
     configureLanguage(this.settings.language, getLanguage());
     this.settings.enrichment = { ...structuredClone(DEFAULT_ENRICHMENT), ...this.settings.enrichment };
+    this.settings.capture = {
+      ...structuredClone(DEFAULT_CAPTURE),
+      ...this.settings.capture,
+      folder: this.settings.capture?.folder || defaultCaptureFolder(this.settings.rootFolder),
+      categories: Array.isArray(this.settings.capture?.categories)
+        ? [...this.settings.capture.categories]
+        : [...DEFAULT_CAPTURE.categories],
+    };
     const adapter = this.app.vault.adapter;
     if (!(adapter instanceof FileSystemAdapter)) throw new Error(t("Vault Feed Reader requires a desktop vault"));
     this.cache = new IndexedDbArticleCache(adapter.getBasePath());
@@ -97,6 +116,7 @@ export default class FeedReaderPlugin extends Plugin {
       onOpenReader: () => this.openReader(),
       onRefresh: sources => this.refreshFeeds(sources),
       onSaveArticle: article => this.report(() => this.saveArticle(article)),
+      onCaptureArticle: article => this.report(() => this.captureArticle(article)),
       onOpenSavedArticle: article => this.report(() => this.openSavedArticle(article)),
       onMarkScopeRead: request => this.report(() => markScopeRead(this.subscriptions.getSnapshot().document, this.cache, this.readState, request)),
     };
@@ -171,6 +191,13 @@ export default class FeedReaderPlugin extends Plugin {
     try { await this.saveSettings(); } catch (error) { this.settings.enrichment = previous; throw error; }
   }
 
+  async changeCapture(value: CaptureSettings): Promise<void> {
+    validateCaptureSettings(value);
+    const previous = this.settings.capture;
+    this.settings.capture = value;
+    try { await this.saveSettings(); } catch (error) { this.settings.capture = previous; throw error; }
+  }
+
   async changeRootFolder(folderInput: string): Promise<void> {
     const nextRoot = folderInput.trim().replace(/\/+$/, '');
     if (!nextRoot || !isVaultRelative(nextRoot)) {
@@ -237,6 +264,11 @@ export default class FeedReaderPlugin extends Plugin {
         ? `${nextRoot}${oldSavedFolder.slice(currentRoot.length)}`
         : (oldSavedFolder === currentRoot ? nextRoot : `${nextRoot}/Articles`);
 
+      const oldCaptureFolder = this.settings.capture.folder;
+      const nextCaptureFolder = oldCaptureFolder.startsWith(currentRoot + '/')
+        ? `${nextRoot}${oldCaptureFolder.slice(currentRoot.length)}`
+        : oldCaptureFolder;
+
       const nextStateDir = `${nextRoot}/state`;
       const nextIdentityPath = `${nextStateDir}/source-ids.json`;
 
@@ -249,6 +281,7 @@ export default class FeedReaderPlugin extends Plugin {
       this.settings.rootFolder = nextRoot;
       this.settings.subscriptionsPath = nextSubscriptionsPath;
       this.settings.savedArticlesFolder = nextSavedFolder;
+      this.settings.capture = { ...this.settings.capture, folder: nextCaptureFolder };
       await this.saveSettings();
 
       this.readState.setDirectory(nextStateDir);
@@ -462,6 +495,77 @@ export default class FeedReaderPlugin extends Plugin {
     if (this.stopped) return;
     await this.openNote(result.note.path);
     this.notice(result.created ? t("Article saved") : t("Opened saved article"));
+  }
+  private async captureArticle(article: Article): Promise<void> {
+    if (!this.enrichment) throw new Error(t("AI endpoint is not ready"));
+    const capture = structuredClone(this.settings.capture);
+    validateCaptureSettings(capture);
+    const now = new Date();
+    const targetPath = renderCapturePath(capture.folder, capture.filenameTemplate, now);
+    const existingFile = this.app.vault.getAbstractFileByPath(targetPath);
+    let existingContent: string | undefined;
+    if (existingFile instanceof TFile) {
+      existingContent = await this.app.vault.read(existingFile);
+      if (hasCapturedUrl(existingContent, article.url)) {
+        this.notice(t('Already captured in {path}', { path: targetPath }));
+        return;
+      }
+    }
+
+    const templateBase = existingContent ?? renderWeeklyNote(capture.weeklyTemplate, now, capture.categories);
+    const extracted = extractCategories(templateBase);
+    const configuredCategories = (capture.categories ?? []).map(c => c.trim()).filter(Boolean);
+    const categoryNames = configuredCategories.length ? configuredCategories : extracted.map(c => c.heading);
+    const defaultLevel = extracted[0]?.level ?? 3;
+
+    const laterItem = this.userLists?.getReadLater().find(item => item.feedId === article.feedId && item.id === article.id);
+    const rawHtml = article.contentHtml || laterItem?.contentHtml || '';
+    const sanitizedText = rawHtml
+      ? sanitizeArticleHtml(rawHtml, article.url)
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      : '';
+    const contentText = (laterItem?.contentMarkdown || sanitizedText || laterItem?.contentText || article.snippet || '').trim();
+    const aiInput = [
+      `Title: ${article.title || t('Untitled article')}`,
+      article.url ? `URL: ${article.url}` : '',
+      contentText ? `\n${contentText.slice(0, 12_000)}` : '',
+    ].filter(Boolean).join('\n');
+
+    const progress = new Notice(t('Capturing summary…'), 0);
+    try {
+      const response = await this.enrichment.summarize(aiInput, buildCapturePrompt(capture.prompt, categoryNames));
+      if (this.stopped) return;
+      const result = parseCaptureResult(response, categoryNames);
+      const entry = formatCaptureEntry(article.title || t('Untitled article'), article.url, result);
+
+      const parent = targetPath.split('/').slice(0, -1).join('/');
+      if (parent) await ensureFolderExists(this.app.vault, parent);
+
+      const latestFile = this.app.vault.getAbstractFileByPath(targetPath);
+      if (latestFile instanceof TFile) {
+        let skippedDuplicate = false;
+        await this.app.vault.process(latestFile, current => {
+          if (hasCapturedUrl(current, article.url)) {
+            skippedDuplicate = true;
+            return current;
+          }
+          return insertCaptureEntry(current, result.category, entry, defaultLevel);
+        });
+        if (!this.stopped) {
+          this.notice(skippedDuplicate
+            ? t('Already captured in {path}', { path: targetPath })
+            : t('Captured summary to {path}', { path: targetPath }));
+        }
+      } else {
+        const nextContent = insertCaptureEntry(renderWeeklyNote(capture.weeklyTemplate, now, capture.categories), result.category, entry, defaultLevel);
+        await this.app.vault.create(targetPath, nextContent);
+        if (!this.stopped) this.notice(t('Captured summary to {path}', { path: targetPath }));
+      }
+    } finally {
+      progress.hide();
+    }
   }
   private async openSavedArticle(article: ArticleSummary): Promise<void> {
     const note = this.saves.findSaved(article.feedId, article.id);

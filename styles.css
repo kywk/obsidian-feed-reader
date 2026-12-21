@@ -243,8 +243,15 @@
   font-family: var(--font-monospace);
 }
 
-.vfr-enrichment-settings textarea {
+.vfr-enrichment-settings textarea,
+.vfr-capture-settings textarea {
   width: 100%;
+}
+.vfr-capture-path-preview {
+  display: block;
+  margin-bottom: var(--size-4-3);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
 }
 
 .vfr-article-actions > button, .vfr-article-actions > a {
@@ -272,6 +279,13 @@
   font-weight: var(--font-semibold);
 }
 .vfr-action-icon { display: inline-flex; flex-shrink: 0; }
+.vfr-action-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--size-2-2);
+  background: var(--background-modifier-border);
+  flex-shrink: 0;
+}
 .vfr-action-icon svg { width: 18px; height: 18px; }
 
 /* Size the title against its reader pane, including split layouts. */
