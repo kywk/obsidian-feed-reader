@@ -987,17 +987,20 @@ export class ReaderView extends ItemView {
     if (resolvedLater?.contentMarkdown) {
       const renderFn = (MarkdownRenderer as { render?: (...args: unknown[]) => Promise<void> })?.render;
       if (typeof renderFn === 'function' && this.app) {
-        const temp = body.ownerDocument.createElement('div');
+        const temp = body.createDiv({ attr: { hidden: 'true' } });
         void renderFn(this.app, resolvedLater.contentMarkdown, temp, '', this)
           .then(() => {
+            const html = temp.innerHTML;
+            temp.remove();
             if (this.closed || this.openedKey !== articleKey(article)) return;
             body.empty();
-            body.append(sanitizeArticleFragment(temp.innerHTML, baseUrl));
+            body.append(sanitizeArticleFragment(html, baseUrl));
             for (const link of body.querySelectorAll('a[href]')) {
               link.setAttribute('target', '_blank'); link.setAttribute('rel', 'noopener noreferrer');
             }
           })
           .catch(() => {
+            temp.remove();
             if (this.closed || this.openedKey !== articleKey(article)) return;
             body.empty();
             body.createDiv({ cls: 'vfr-content-text', text: resolvedLater.contentMarkdown });

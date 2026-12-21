@@ -27,7 +27,7 @@ export function mergeSummaryTags(source: string, tags: string[]): string {
   const existing = properties?.tags;
   let previous: string[] = [];
   if (typeof existing === 'string') previous = existing.split(/[,\s]+/u).filter(Boolean);
-  else if (Array.isArray(existing) && existing.every(tag => typeof tag === 'string')) previous = existing as string[];
+  else if (Array.isArray(existing) && existing.every((tag): tag is string => typeof tag === 'string')) previous = existing;
   else if (existing != null) throw new Error('既有 tags 必須是文字或文字清單，請先修正');
   const merged: string[] = [], seen = new Set<string>();
   for (const tag of [...previous, ...tags]) {

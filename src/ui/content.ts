@@ -44,10 +44,12 @@ export function sanitizeArticleHtml(html: string, baseUrl?: string): string {
 export function sanitizeArticleFragment(html: string, baseUrl?: string): DocumentFragment {
   activeBaseUrl = baseUrl;
   try {
-    return getPurifier().sanitize(html, {
-      ...ARTICLE_SANITIZE_OPTIONS,
-      RETURN_DOM_FRAGMENT: true,
-    });
+    return (
+      getPurifier().sanitize(html, {
+        ...ARTICLE_SANITIZE_OPTIONS,
+        RETURN_DOM_FRAGMENT: true,
+      }) ?? window.document.createDocumentFragment()
+    );
   } finally {
     activeBaseUrl = undefined;
   }

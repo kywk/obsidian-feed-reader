@@ -41,7 +41,7 @@ export default class FeedReaderPlugin extends Plugin {
 
   private notifySaveListeners(): void {
     for (const listener of this.saveListeners) {
-      try { listener(); } catch {}
+      try { listener(); } catch { /* Ignore listener errors */ }
     }
   }
 
@@ -219,7 +219,7 @@ export default class FeedReaderPlugin extends Plugin {
           for (const child of [...currentAbstract.children]) {
             await this.app.fileManager.renameFile(child, `${nextRoot}/${child.name}`);
           }
-          await this.app.vault.delete(currentAbstract);
+          await this.app.fileManager.trashFile(currentAbstract);
         }
       } else {
         await ensureFolderExists(this.app.vault, nextRoot);

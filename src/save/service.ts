@@ -48,7 +48,7 @@ export class ArticleSaveService {
 
   private notify(): void {
     for (const listener of this.listeners) {
-      try { listener(); } catch {}
+      try { listener(); } catch { /* Ignore listener errors */ }
     }
   }
 
