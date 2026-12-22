@@ -243,9 +243,26 @@
   font-family: var(--font-monospace);
 }
 
+.vfr-declarative-root {
+  display: block;
+  padding: 0;
+  border-top: 0;
+}
+.vfr-enrichment-settings .setting-item-control,
+.vfr-capture-settings .setting-item-control {
+  flex-wrap: wrap;
+}
 .vfr-enrichment-settings textarea,
 .vfr-capture-settings textarea {
   width: 100%;
+}
+.vfr-stacked-textarea {
+  display: block;
+  width: 100%;
+  min-width: 100%;
+  margin: var(--size-2-2) 0 var(--size-4-3);
+  font-family: var(--font-monospace);
+  resize: vertical;
 }
 .vfr-capture-path-preview {
   display: block;

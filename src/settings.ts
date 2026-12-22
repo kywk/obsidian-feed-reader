@@ -1,5 +1,5 @@
 import { t, translateMessage, normalizeLanguage, type Language } from './i18n';
-import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { App, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from 'obsidian';
 import type FeedReaderPlugin from './main';
 import { DEFAULT_NOTE_TEMPLATES, validateNoteTemplates, type NoteTemplates } from './save/templates';
 import { articleKey, renderArticleNote, renderNoteFilename } from './save/markdown';
@@ -19,11 +19,38 @@ export function isVaultRelative(path: string): boolean {
 export class FeedReaderSettingTab extends PluginSettingTab {
   private cleanupEnrichment?: () => void;
   constructor(app: App, private readonly plugin: FeedReaderPlugin) { super(app, plugin); }
-  display(): void { this.render(); }
-  private render(): void {
+  display(): void { this.render(this.containerEl); }
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      {
+        name: t('Feed Reader'),
+        desc: t('Configure language, folders, note templates, weekly AI capture, and OpenAI-compatible AI endpoint.'),
+        aliases: [
+          t('Language'),
+          t('Feed Reader root folder'),
+          t('Subscriptions YAML'),
+          t('Saved articles folder'),
+          t('Default list filter'),
+          t('Article filter rules'),
+          t('Saved note templates'),
+          t('Weekly AI capture'),
+          t('Capture categories'),
+          t('Full text and AI summaries'),
+          t('AI endpoint (OpenAI-compatible)'),
+        ],
+        render: setting => {
+          setting.settingEl.empty();
+          setting.settingEl.addClass('vfr-declarative-root');
+          this.render(setting.settingEl);
+          return () => this.cleanupEnrichment?.();
+        },
+      },
+    ];
+  }
+  private render(container: HTMLElement): void {
     this.cleanupEnrichment?.();
-    this.containerEl.empty();
-    new Setting(this.containerEl).setName(t('Language')).setDesc(t('Changes take effect after disabling and re-enabling the plugin.'))
+    container.empty();
+    new Setting(container).setName(t('Language')).setDesc(t('Changes take effect after disabling and re-enabling the plugin.'))
       .addDropdown(dropdown => dropdown.addOptions({ auto: t('Follow Obsidian'), en: 'English', 'zh-TW': '繁體中文' })
         .setValue(this.plugin.settings.language).onChange(async value => {
           dropdown.setDisabled(true);
@@ -34,38 +61,38 @@ export class FeedReaderSettingTab extends PluginSettingTab {
           } finally { dropdown.setDisabled(false); }
         }));
     let rootFolder = this.plugin.settings.rootFolder;
-    new Setting(this.containerEl).setName(t("Feed Reader root folder")).setDesc(t("Vault-relative root folder for Feed Reader files. If changed to an empty folder, you will be prompted to move existing files or create a new source."))
+    new Setting(container).setName(t("Feed Reader root folder")).setDesc(t("Vault-relative root folder for Feed Reader files. If changed to an empty folder, you will be prompted to move existing files or create a new source."))
       .addText(text => text.setValue(rootFolder).onChange(value => { rootFolder = value.trim(); }))
-      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeRootFolder(rootFolder)); }));
+      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeRootFolder(rootFolder), container); }));
     let subscriptionsPath = this.plugin.settings.subscriptionsPath;
-    new Setting(this.containerEl).setName(t("Subscriptions YAML")).setDesc(t("Vault-relative YAML path. Apply validates the file before switching."))
+    new Setting(container).setName(t("Subscriptions YAML")).setDesc(t("Vault-relative YAML path. Apply validates the file before switching."))
       .addText(text => text.setValue(subscriptionsPath).onChange(value => { subscriptionsPath = value.trim(); }))
-      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeSubscriptionsPath(subscriptionsPath)); }));
+      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeSubscriptionsPath(subscriptionsPath), container); }));
     let folder = this.plugin.settings.savedArticlesFolder;
-    new Setting(this.containerEl).setName(t("Saved articles folder")).setDesc(t("Vault-relative folder for future saves. Existing notes remain available."))
+    new Setting(container).setName(t("Saved articles folder")).setDesc(t("Vault-relative folder for future saves. Existing notes remain available."))
       .addText(text => text.setValue(folder).onChange(value => { folder = value.trim(); }))
-      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeSavedFolder(folder)); }));
-    new Setting(this.containerEl).setName(t("Default list filter")).setDesc(t("Initial filter applied when opening article lists (e.g. unread, all articles, read, or today)."))
+      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeSavedFolder(folder), container); }));
+    new Setting(container).setName(t("Default list filter")).setDesc(t("Initial filter applied when opening article lists (e.g. unread, all articles, read, or today)."))
       .addDropdown(dropdown => dropdown.addOptions({ unread: t("Unread"), all: t("All articles"), read: t("Read"), today: t("Today") })
-        .setValue(this.plugin.settings.defaultListFilter).onChange(value => this.apply(() => this.plugin.changeDefaultListFilter(value as ListFilter))));
-    new Setting(this.containerEl).setName(t("Mark read on j/k navigation"))
-      .addToggle(toggle => toggle.setValue(this.plugin.settings.markReadOnNavigate).onChange(value => this.apply(() => this.plugin.changeMarkReadOnNavigate(value))));
+        .setValue(this.plugin.settings.defaultListFilter).onChange(value => this.apply(() => this.plugin.changeDefaultListFilter(value as ListFilter), container)));
+    new Setting(container).setName(t("Mark read on j/k navigation"))
+      .addToggle(toggle => toggle.setValue(this.plugin.settings.markReadOnNavigate).onChange(value => this.apply(() => this.plugin.changeMarkReadOnNavigate(value), container)));
     let filterRules = this.plugin.settings.articleFilterRules ?? '';
-    new Setting(this.containerEl).setName(t("Article filter rules")).setDesc(t("One rule per line (case-insensitive). Example: \"- /shorts/\", \"hide url: /ads/\", \"+ rust\". Comments start with #. Filters display non-destructively without deleting cached articles."))
+    new Setting(container).setName(t("Article filter rules")).setDesc(t("One rule per line (case-insensitive). Example: \"- /shorts/\", \"hide url: /ads/\", \"+ rust\". Comments start with #. Filters display non-destructively without deleting cached articles."))
       .addTextArea(text => {
         text.setPlaceholder('# Hide YouTube Shorts\nhide url: /shorts/\n- sponsored');
         text.setValue(filterRules).onChange(value => { filterRules = value; });
         text.inputEl.rows = 4;
       })
-      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeArticleFilterRules(filterRules)); }));
-    this.displayNoteTemplates();
-    displayCaptureSettings(this.containerEl, this.plugin.settings.capture, this.plugin.settings.rootFolder, value => this.plugin.changeCapture(value));
-    this.cleanupEnrichment = displayEnrichmentSettings(this.containerEl, this.plugin.settings.enrichment, value => this.plugin.changeEnrichment(value), this.plugin.enrichment);
-    new Setting(this.containerEl).setName(t("Open reader")).addButton(button => button.setButtonText(t("Open")).onClick(() => { void this.apply(() => this.plugin.openReader()); }));
+      .addButton(button => button.setButtonText(t("Apply")).onClick(() => { void this.apply(() => this.plugin.changeArticleFilterRules(filterRules), container); }));
+    this.displayNoteTemplates(container);
+    displayCaptureSettings(container, this.plugin.settings.capture, this.plugin.settings.rootFolder, value => this.plugin.changeCapture(value));
+    this.cleanupEnrichment = displayEnrichmentSettings(container, this.plugin.settings.enrichment, value => this.plugin.changeEnrichment(value), this.plugin.enrichment);
+    new Setting(container).setName(t("Open reader")).addButton(button => button.setButtonText(t("Open")).onClick(() => { void this.apply(() => this.plugin.openReader(), container); }));
   }
   hide(): void { this.cleanupEnrichment?.(); }
-  private displayNoteTemplates(): void {
-    const section = this.containerEl.createDiv({ cls: 'vfr-template-settings' });
+  private displayNoteTemplates(container: HTMLElement): void {
+    const section = container.createDiv({ cls: 'vfr-template-settings' });
     new Setting(section).setName(t("Saved note templates")).setHeading();
     section.createEl('p', { text: t("Applies only to newly created notes. Saving an existing article opens its note without replacing your edits.") });
     section.createEl('p', { text: t("Variables: {{title}}, {{feed}}, {{link}}, {{published}}, {{created}}, {{date}}, and {{content}} (body only). Date falls back from publication to first fetch to save date. Dates use UTC; optional formats: YYYY-MM-DD, YYYY-MM-DD HH:mm, YYYY-MM-DD HH:mm:ss, YYYY-MM-DDTHH:mm:ss. Example: {{created:YYYY-MM-DD}}.") });
@@ -144,8 +171,8 @@ export class FeedReaderSettingTab extends PluginSettingTab {
       }));
     update();
   }
-  private async apply(action: () => Promise<void>): Promise<void> {
+  private async apply(action: () => Promise<void>, container: HTMLElement): Promise<void> {
     try { await action(); } catch (error) { new Notice(translateMessage(error instanceof Error ? error.message : String(error))); }
-    this.render();
+    this.render(container);
   }
 }

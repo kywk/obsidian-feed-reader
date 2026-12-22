@@ -826,27 +826,29 @@ export class ReaderView extends ItemView {
     }
 
     const actions = reading.createDiv({ cls: 'vfr-article-actions' });
-    const actionGroups: HTMLElement[][] = [];
+    let hasPreviousGroup = false;
+    const startGroup = (): void => {
+      if (hasPreviousGroup) {
+        actions.createSpan({ cls: 'vfr-action-divider', attr: { 'aria-hidden': 'true' } });
+      }
+      hasPreviousGroup = true;
+    };
 
     // Group 1: Open original, Copy original link, Copy Markdown link
     if (article.url && isSafeHttpUrl(article.url)) {
-      const linkGroup: HTMLElement[] = [];
+      startGroup();
 
-      const link = actions.ownerDocument.createElement('a');
-      link.className = 'clickable-icon vfr-action-btn';
-      link.href = article.url;
-      link.setAttribute('title', t("Open original"));
-      link.setAttribute('aria-label', t("Open original"));
-      link.setAttribute('target', '_blank');
-      link.setAttribute('rel', 'noopener noreferrer');
+      const link = actions.createEl('a', {
+        cls: 'clickable-icon vfr-action-btn',
+        href: article.url,
+        attr: { title: t("Open original"), 'aria-label': t("Open original"), target: '_blank', rel: 'noopener noreferrer' },
+      });
       addActionIcon(link, 'external-link');
-      linkGroup.push(link);
 
-      const copyUrlBtn = actions.ownerDocument.createElement('button');
-      copyUrlBtn.type = 'button';
-      copyUrlBtn.className = 'clickable-icon vfr-action-btn';
-      copyUrlBtn.setAttribute('title', t("Copy original URL"));
-      copyUrlBtn.setAttribute('aria-label', t("Copy original URL"));
+      const copyUrlBtn = actions.createEl('button', {
+        cls: 'clickable-icon vfr-action-btn',
+        attr: { type: 'button', title: t("Copy original URL"), 'aria-label': t("Copy original URL") },
+      });
       addActionIcon(copyUrlBtn, 'link');
       copyUrlBtn.addEventListener('click', () => {
         void (async () => {
@@ -859,13 +861,11 @@ export class ReaderView extends ItemView {
           } finally { copyUrlBtn.disabled = false; }
         })();
       });
-      linkGroup.push(copyUrlBtn);
 
-      const copyMdBtn = actions.ownerDocument.createElement('button');
-      copyMdBtn.type = 'button';
-      copyMdBtn.className = 'clickable-icon vfr-action-btn';
-      copyMdBtn.setAttribute('title', t("Copy Markdown link"));
-      copyMdBtn.setAttribute('aria-label', t("Copy Markdown link"));
+      const copyMdBtn = actions.createEl('button', {
+        cls: 'clickable-icon vfr-action-btn',
+        attr: { type: 'button', title: t("Copy Markdown link"), 'aria-label': t("Copy Markdown link") },
+      });
       addActionIcon(copyMdBtn, 'file-text');
       copyMdBtn.addEventListener('click', () => {
         void (async () => {
@@ -879,74 +879,77 @@ export class ReaderView extends ItemView {
           } finally { copyMdBtn.disabled = false; }
         })();
       });
-      linkGroup.push(copyMdBtn);
-
-      actionGroups.push(linkGroup);
     }
 
     // Group 2: Save / open note, Capture summary
-    const saveCaptureGroup: HTMLElement[] = [];
-    if (!external) {
-      const isSaved = this.dependencies.isArticleSaved?.(article.feedId, article.id)
-        ?? this.dependencies.saveService?.isSaved(article.feedId, article.id)
-        ?? false;
-      const saveBtn = actions.ownerDocument.createElement('button');
-      saveBtn.type = 'button';
-      saveBtn.className = `clickable-icon vfr-action-btn${isSaved ? ' is-active' : ''}`;
-      saveBtn.setAttribute('title', isSaved ? t("Open saved note") : t("Save / open note"));
-      saveBtn.setAttribute('aria-label', isSaved ? t("Open saved note") : t("Save / open note"));
-      addActionIcon(saveBtn, isSaved ? 'bookmark-check' : 'bookmark');
-      saveBtn.addEventListener('click', () => {
-        void (async () => {
-          saveBtn.disabled = true;
-          try {
-            await this.dependencies.onSaveArticle?.(article);
-            if (!this.closed) this.renderArticle(article);
-          } catch (error) {
-            this.showError(error);
-          } finally {
-            saveBtn.disabled = false;
-          }
-        })();
-      });
-      saveCaptureGroup.push(saveBtn);
+    const hasSave = !external;
+    const hasCapture = Boolean(this.dependencies.onCaptureArticle);
+    if (hasSave || hasCapture) {
+      startGroup();
+      if (hasSave) {
+        const isSaved = this.dependencies.isArticleSaved?.(article.feedId, article.id)
+          ?? this.dependencies.saveService?.isSaved(article.feedId, article.id)
+          ?? false;
+        const saveBtn = actions.createEl('button', {
+          cls: `clickable-icon vfr-action-btn${isSaved ? ' is-active' : ''}`,
+          attr: {
+            type: 'button',
+            title: isSaved ? t("Open saved note") : t("Save / open note"),
+            'aria-label': isSaved ? t("Open saved note") : t("Save / open note"),
+          },
+        });
+        addActionIcon(saveBtn, isSaved ? 'bookmark-check' : 'bookmark');
+        saveBtn.addEventListener('click', () => {
+          void (async () => {
+            saveBtn.disabled = true;
+            try {
+              await this.dependencies.onSaveArticle?.(article);
+              if (!this.closed) this.renderArticle(article);
+            } catch (error) {
+              this.showError(error);
+            } finally {
+              saveBtn.disabled = false;
+            }
+          })();
+        });
+      }
+      if (hasCapture) {
+        const captureBtn = actions.createEl('button', {
+          cls: 'clickable-icon vfr-action-btn',
+          attr: { type: 'button', title: t("Capture summary"), 'aria-label': t("Capture summary") },
+        });
+        addActionIcon(captureBtn, 'sparkles');
+        captureBtn.addEventListener('click', () => {
+          void (async () => {
+            captureBtn.disabled = true;
+            captureBtn.classList.add('is-active');
+            try {
+              await this.dependencies.onCaptureArticle?.(article);
+            } catch (error) {
+              this.showError(error);
+            } finally {
+              captureBtn.disabled = false;
+              captureBtn.classList.remove('is-active');
+            }
+          })();
+        });
+      }
     }
-    if (this.dependencies.onCaptureArticle) {
-      const captureBtn = actions.ownerDocument.createElement('button');
-      captureBtn.type = 'button';
-      captureBtn.className = 'clickable-icon vfr-action-btn';
-      captureBtn.setAttribute('title', t("Capture summary"));
-      captureBtn.setAttribute('aria-label', t("Capture summary"));
-      addActionIcon(captureBtn, 'sparkles');
-      captureBtn.addEventListener('click', () => {
-        void (async () => {
-          captureBtn.disabled = true;
-          captureBtn.classList.add('is-active');
-          try {
-            await this.dependencies.onCaptureArticle?.(article);
-          } catch (error) {
-            this.showError(error);
-          } finally {
-            captureBtn.disabled = false;
-            captureBtn.classList.remove('is-active');
-          }
-        })();
-      });
-      saveCaptureGroup.push(captureBtn);
-    }
-    if (saveCaptureGroup.length) actionGroups.push(saveCaptureGroup);
 
     // Group 3: Add to favorite, Add to read later
     const userLists = this.dependencies.userLists;
     if (userLists) {
-      const listGroup: HTMLElement[] = [];
+      startGroup();
       if (!external) {
         const isFav = userLists.isFavorite(article.feedId, article.id);
-        const favBtn = actions.ownerDocument.createElement('button');
-        favBtn.type = 'button';
-        favBtn.className = `clickable-icon vfr-action-btn${isFav ? ' is-active' : ''}`;
-        favBtn.setAttribute('title', isFav ? t("Remove from favorites") : t("Add to favorites"));
-        favBtn.setAttribute('aria-label', isFav ? t("Remove from favorites") : t("Add to favorites"));
+        const favBtn = actions.createEl('button', {
+          cls: `clickable-icon vfr-action-btn${isFav ? ' is-active' : ''}`,
+          attr: {
+            type: 'button',
+            title: isFav ? t("Remove from favorites") : t("Add to favorites"),
+            'aria-label': isFav ? t("Remove from favorites") : t("Add to favorites"),
+          },
+        });
         addActionIcon(favBtn, 'star');
         favBtn.addEventListener('click', () => {
           void (async () => {
@@ -964,15 +967,17 @@ export class ReaderView extends ItemView {
             }
           })();
         });
-        listGroup.push(favBtn);
       }
 
       const isLater = userLists.isReadLater(article.feedId, article.id);
-      const laterBtn = actions.ownerDocument.createElement('button');
-      laterBtn.type = 'button';
-      laterBtn.className = `clickable-icon vfr-action-btn${isLater ? ' is-active' : ''}`;
-      laterBtn.setAttribute('title', isLater ? t("Remove from read later") : t("Add to read later"));
-      laterBtn.setAttribute('aria-label', isLater ? t("Remove from read later") : t("Add to read later"));
+      const laterBtn = actions.createEl('button', {
+        cls: `clickable-icon vfr-action-btn${isLater ? ' is-active' : ''}`,
+        attr: {
+          type: 'button',
+          title: isLater ? t("Remove from read later") : t("Add to read later"),
+          'aria-label': isLater ? t("Remove from read later") : t("Add to read later"),
+        },
+      });
       addActionIcon(laterBtn, 'clock');
       laterBtn.addEventListener('click', () => {
         void (async () => {
@@ -1000,19 +1005,16 @@ export class ReaderView extends ItemView {
           }
         })();
       });
-      listGroup.push(laterBtn);
-
-      if (listGroup.length) actionGroups.push(listGroup);
     }
 
     // Group 4: Toggle read / unread (RSS only)
     if (!external) {
+      startGroup();
       const isRead = this.articleRead(article);
-      const readBtn = actions.ownerDocument.createElement('button');
-      readBtn.type = 'button';
-      readBtn.className = `clickable-icon vfr-action-btn${isRead ? ' is-active' : ''}`;
-      readBtn.setAttribute('title', t("Toggle read / unread"));
-      readBtn.setAttribute('aria-label', t("Toggle read / unread"));
+      const readBtn = actions.createEl('button', {
+        cls: `clickable-icon vfr-action-btn${isRead ? ' is-active' : ''}`,
+        attr: { type: 'button', title: t("Toggle read / unread"), 'aria-label': t("Toggle read / unread") },
+      });
       addActionIcon(readBtn, 'check-check');
       readBtn.addEventListener('click', () => {
         void (async () => {
@@ -1020,18 +1022,7 @@ export class ReaderView extends ItemView {
           if (!this.closed) this.renderArticle(article);
         })().catch(error => this.showError(error));
       });
-      actionGroups.push([readBtn]);
     }
-
-    actionGroups.forEach((group, groupIndex) => {
-      if (groupIndex > 0) {
-        const divider = actions.ownerDocument.createElement('span');
-        divider.className = 'vfr-action-divider';
-        divider.setAttribute('aria-hidden', 'true');
-        actions.appendChild(divider);
-      }
-      for (const el of group) actions.appendChild(el);
-    });
 
     const body = reading.createDiv({ cls: 'vfr-article-body markdown-rendered' });
     const baseUrl = external ? article.url : (this.sourceUrl(article.feedId) ?? article.url);

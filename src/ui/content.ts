@@ -48,7 +48,7 @@ export function sanitizeArticleFragment(html: string, baseUrl?: string): Documen
       getPurifier().sanitize(html, {
         ...ARTICLE_SANITIZE_OPTIONS,
         RETURN_DOM_FRAGMENT: true,
-      }) ?? window.document.createDocumentFragment()
+      }) ?? new DocumentFragment()
     );
   } finally {
     activeBaseUrl = undefined;

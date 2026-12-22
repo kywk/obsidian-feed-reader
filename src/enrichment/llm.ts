@@ -92,16 +92,16 @@ function raceWithAbortAndTimeout<T>(promise: Promise<T>, signal: AbortSignal | u
     const finish = (fn: () => void): void => {
       if (settled) return;
       settled = true;
-      globalThis.clearTimeout(timer);
+      window.clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       fn();
     };
     const onAbort = (): void => finish(() => reject(new Error('摘要已取消')));
-    const timer = globalThis.setTimeout(() => finish(() => reject(new Error('AI 端點請求逾時'))), timeoutMs);
+    const timer = window.setTimeout(() => finish(() => reject(new Error('AI 端點請求逾時'))), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     promise.then(
       value => finish(() => resolve(value)),
-      error => finish(() => reject(error)),
+      (error: unknown) => finish(() => reject(error instanceof Error ? error : new Error(String(error)))),
     );
   });
 }

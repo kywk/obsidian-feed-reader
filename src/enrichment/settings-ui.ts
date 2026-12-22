@@ -39,7 +39,7 @@ export function displayEnrichmentSettings(container: HTMLElement, current: Enric
   new Setting(section)
     .addButton(button => button.setButtonText(t("Add heading rule")).onClick(() => { draft.rules.push({ kind: 'heading', heading: '' }); renderRules(); }))
     .addButton(button => button.setButtonText(t("Add whole-body rule")).onClick(() => { draft.rules.push({ kind: 'body', property: '', value: '' }); renderRules(); }));
-  let promptInput: { setValue(value: string): unknown } | undefined;
+  let promptInput: HTMLTextAreaElement | undefined;
   let promptPreview: HTMLPreElement | undefined;
   const updatePromptPreview = (): void => {
     if (promptPreview) promptPreview.textContent = buildSystemPrompt(summaryWithTagsPrompt(draft.summaryPrompt));
@@ -47,15 +47,18 @@ export function displayEnrichmentSettings(container: HTMLElement, current: Enric
   new Setting(section).setName(t("Summary prompt")).setDesc(t("Controls summary content. The plugin also requests topic tags in the same response, merges existing tags, and requires JSON output."))
     .addButton(button => button.setButtonText(t("Restore default prompt")).onClick(() => {
       draft.summaryPrompt = DEFAULT_ENRICHMENT.summaryPrompt;
-      promptInput?.setValue(draft.summaryPrompt);
+      if (promptInput) promptInput.value = draft.summaryPrompt;
       updatePromptPreview();
-    }))
-    .addTextArea(text => {
-      promptInput = text;
-      text.setValue(draft.summaryPrompt).onChange(value => { draft.summaryPrompt = value; updatePromptPreview(); });
-      text.inputEl.rows = 8;
-      text.inputEl.setAttribute('aria-label', t("Summary prompt"));
-    });
+    }));
+  promptInput = section.createEl('textarea', {
+    cls: 'vfr-stacked-textarea',
+    attr: { rows: '8', 'aria-label': t("Summary prompt") },
+  });
+  promptInput.value = draft.summaryPrompt;
+  promptInput.addEventListener('input', () => {
+    draft.summaryPrompt = promptInput!.value;
+    updatePromptPreview();
+  });
   const previewDetails = section.createEl('details', { cls: 'vfr-prompt-preview' });
   previewDetails.createEl('summary', { text: t("Preview full system prompt sent to AI") });
   promptPreview = previewDetails.createEl('pre', { cls: 'vfr-template-preview' });

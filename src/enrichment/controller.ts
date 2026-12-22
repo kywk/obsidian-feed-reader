@@ -155,7 +155,7 @@ export class EnrichmentController {
         findRelatedNotes: (title, tags) => {
           const candidates: NoteCandidate[] = app.vault.getMarkdownFiles().map(note => {
             const cache = app.metadataCache.getFileCache(note);
-            const fmTags = cache?.frontmatter?.tags;
+            const fmTags: unknown = cache?.frontmatter?.tags;
             const noteTags: string[] = [];
             if (typeof fmTags === 'string') noteTags.push(...fmTags.split(/[,\s]+/u).filter(Boolean));
             else if (Array.isArray(fmTags)) noteTags.push(...fmTags.filter((item): item is string => typeof item === 'string'));

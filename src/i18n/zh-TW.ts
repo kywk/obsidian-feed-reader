@@ -291,5 +291,6 @@ export const zhTW = {
   "Apply capture settings": "套用擷取設定",
   "Capture settings saved": "每週擷取設定已儲存",
   "Defaults loaded. Click Apply capture settings to save.": "已載入預設值。按下「套用擷取設定」後才會儲存。",
-  "AI endpoint is not ready": "AI 端點尚未就緒"
+  "AI endpoint is not ready": "AI 端點尚未就緒",
+  "Configure language, folders, note templates, weekly AI capture, and OpenAI-compatible AI endpoint.": "設定語言、資料夾、筆記模板、每週 AI 擷取與 OpenAI 相容 AI 端點。"
 } as const;

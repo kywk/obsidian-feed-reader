@@ -79,7 +79,13 @@ function applyTemplateVars(template: string, range: IsoWeekRange): string {
 }
 
 function sanitizePathSegment(segment: string): string {
-  return segment.replace(/[<>:"|?*\x00-\x1f]/g, '').trim();
+  let cleaned = '';
+  for (const ch of segment) {
+    const code = ch.charCodeAt(0);
+    if (code <= 0x1f || '<>:"|?*'.includes(ch)) continue;
+    cleaned += ch;
+  }
+  return cleaned.trim();
 }
 
 export function renderCapturePath(folder: string, filenameTemplate: string, date: Date): string {

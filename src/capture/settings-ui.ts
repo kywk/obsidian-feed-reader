@@ -70,49 +70,52 @@ export function displayCaptureSettings(
 
   updatePathPreview();
 
-  let categoriesInput: { setValue(value: string): unknown } | undefined;
+  let categoriesInput: HTMLTextAreaElement | undefined;
   new Setting(section)
     .setName(t('Capture categories'))
-    .setDesc(t('One category per line. AI chooses from these categories; leave blank to detect headings from the weekly template.'))
-    .addTextArea(text => {
-      categoriesInput = text;
-      text.setPlaceholder('IT News\nTech\nAI\nLife');
-      text.setValue(draft.categories.join('\n')).onChange(value => {
-        draft.categories = parseCategoriesText(value);
-      });
-      text.inputEl.rows = 5;
-      text.inputEl.setAttribute('aria-label', t('Capture categories'));
-    });
+    .setDesc(t('One category per line. AI chooses from these categories; leave blank to detect headings from the weekly template.'));
+  categoriesInput = section.createEl('textarea', {
+    cls: 'vfr-stacked-textarea',
+    attr: { rows: '5', placeholder: 'IT News\nTech\nAI\nLife', 'aria-label': t('Capture categories') },
+  });
+  categoriesInput.value = draft.categories.join('\n');
+  categoriesInput.addEventListener('input', () => {
+    draft.categories = parseCategoriesText(categoriesInput!.value);
+  });
 
-  let templateInput: { setValue(value: string): unknown } | undefined;
+  let templateInput: HTMLTextAreaElement | undefined;
   new Setting(section)
     .setName(t('Weekly note template'))
     .setDesc(t('Use {{categories}} to expand the configured categories as ### headings, or write custom ##–#### headings directly.'))
     .addButton(button => button.setButtonText(t('Restore default template')).onClick(() => {
       draft.weeklyTemplate = DEFAULT_CAPTURE.weeklyTemplate;
-      templateInput?.setValue(draft.weeklyTemplate);
-    }))
-    .addTextArea(text => {
-      templateInput = text;
-      text.setValue(draft.weeklyTemplate).onChange(value => { draft.weeklyTemplate = value; });
-      text.inputEl.rows = 10;
-      text.inputEl.setAttribute('aria-label', t('Weekly note template'));
-    });
+      if (templateInput) templateInput.value = draft.weeklyTemplate;
+    }));
+  templateInput = section.createEl('textarea', {
+    cls: 'vfr-stacked-textarea',
+    attr: { rows: '10', 'aria-label': t('Weekly note template') },
+  });
+  templateInput.value = draft.weeklyTemplate;
+  templateInput.addEventListener('input', () => {
+    draft.weeklyTemplate = templateInput!.value;
+  });
 
-  let promptInput: { setValue(value: string): unknown } | undefined;
+  let promptInput: HTMLTextAreaElement | undefined;
   new Setting(section)
     .setName(t('Capture summary prompt'))
     .setDesc(t('Instructions for categorizing and summarizing captured articles. JSON output protocol is appended automatically.'))
     .addButton(button => button.setButtonText(t('Restore default prompt')).onClick(() => {
       draft.prompt = DEFAULT_CAPTURE.prompt;
-      promptInput?.setValue(draft.prompt);
-    }))
-    .addTextArea(text => {
-      promptInput = text;
-      text.setValue(draft.prompt).onChange(value => { draft.prompt = value; });
-      text.inputEl.rows = 6;
-      text.inputEl.setAttribute('aria-label', t('Capture summary prompt'));
-    });
+      if (promptInput) promptInput.value = draft.prompt;
+    }));
+  promptInput = section.createEl('textarea', {
+    cls: 'vfr-stacked-textarea',
+    attr: { rows: '6', 'aria-label': t('Capture summary prompt') },
+  });
+  promptInput.value = draft.prompt;
+  promptInput.addEventListener('input', () => {
+    draft.prompt = promptInput!.value;
+  });
 
   new Setting(section)
     .addButton(button => button.setButtonText(t('Apply capture settings')).setCta().onClick(async () => {
@@ -140,9 +143,9 @@ export function displayCaptureSettings(
       draft.prompt = DEFAULT_CAPTURE.prompt;
       folderInput?.setValue(draft.folder);
       filenameInput?.setValue(draft.filenameTemplate);
-      categoriesInput?.setValue(draft.categories.join('\n'));
-      templateInput?.setValue(draft.weeklyTemplate);
-      promptInput?.setValue(draft.prompt);
+      if (categoriesInput) categoriesInput.value = draft.categories.join('\n');
+      if (templateInput) templateInput.value = draft.weeklyTemplate;
+      if (promptInput) promptInput.value = draft.prompt;
       updatePathPreview();
       status.setText(t('Defaults loaded. Click Apply capture settings to save.'));
     }));
